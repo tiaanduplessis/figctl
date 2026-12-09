@@ -26,8 +26,9 @@ func (d diffData) Rows() [][]string {
 }
 
 var diffCmd = &cobra.Command{
-	Use:   "diff [expected.png] <actual.png>",
-	Short: "Compare local PNG screenshots and optionally write a visual diff",
+	Use:     "diff [expected.png] <actual.png>",
+	Aliases: []string{"compare"},
+	Short:   "Compare local PNG screenshots and optionally write a visual diff",
 	Long: `Compare two local PNGs without credentials or network requests.
 Use --manifest render.json (or a node context JSON envelope) to select the
 expected PNG without guessing its filename. Pass --node for a multi-node

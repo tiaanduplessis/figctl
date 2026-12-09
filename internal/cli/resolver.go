@@ -16,6 +16,11 @@ import (
 const (
 	hintVariablesPlan  = "Variables need an Enterprise plan with a full seat; showing styles and raw values instead."
 	hintVariablesScope = "The token is missing the " + figma.ScopeFileVariables + " scope, so variables are not resolved; showing styles and raw values instead. That scope is offered only to members of an Enterprise organization and does not appear on the token screen on other plans, so this is a plan limit rather than a token to re-create."
+
+	// The short forms replace the warnings once a profile has seen them, so
+	// a plan limit nobody can fix does not repeat on every command.
+	shortVariablesPlan  = "Plan limit: variables need an Enterprise plan; showing styles and raw values."
+	shortVariablesScope = "Plan limit: no " + figma.ScopeFileVariables + " scope (Enterprise only); showing styles and raw values."
 )
 
 // Variables fetches the local variables of a file once per version and
@@ -29,13 +34,22 @@ func (s *Session) Variables(ctx context.Context, key string) (*figma.GetLocalVar
 	}
 	switch figctl.From(err).Code {
 	case figctl.CodePlanRequired:
-		s.ctx.Log.Warnf("%s", hintVariablesPlan)
-		return nil, hintVariablesPlan, nil
+		return nil, s.planLimit("variables-plan", hintVariablesPlan, shortVariablesPlan), nil
 	case figctl.CodeAuthScope:
-		s.ctx.Log.Warnf("%s", hintVariablesScope)
-		return nil, hintVariablesScope, nil
+		return nil, s.planLimit("variables-scope", hintVariablesScope, shortVariablesScope), nil
 	}
 	return nil, "", err
+}
+
+// planLimit warns on stderr the first time a profile meets a plan limit and
+// returns the full explanation as the hint. Later runs return the short form
+// and stay quiet on stderr, so real warnings are not buried under it.
+func (s *Session) planLimit(name, warning, short string) string {
+	if noticeShown(s.Active.Name, name) {
+		return short
+	}
+	s.ctx.Log.Warnf("%s", warning)
+	return warning
 }
 
 // localVariables fetches local variables, cached per file version.

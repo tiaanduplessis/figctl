@@ -15,6 +15,7 @@ import (
 
 	"github.com/tiaanduplessis/figctl/internal/figctl"
 	"github.com/tiaanduplessis/figctl/internal/output"
+	"github.com/tiaanduplessis/figctl/internal/skill"
 )
 
 // ReleasesURL is where --check looks for the newest published release. It is
@@ -33,7 +34,10 @@ var (
 	date    = "unknown"
 )
 
-func init() { fillFromBuildInfo(debug.ReadBuildInfo) }
+func init() {
+	fillFromBuildInfo(debug.ReadBuildInfo)
+	skill.Version = version
+}
 
 // fillFromBuildInfo recovers the version of a binary installed with
 // "go install", where no linker flags were passed. Without it such a build
@@ -118,8 +122,12 @@ func init() {
 			OS:        runtime.GOOS,
 			Arch:      runtime.GOARCH,
 		}
+		stale := ctx.staleSkillHints()
 		env := ctx.Envelope(info)
 		if !*check {
+			for _, hint := range stale {
+				env.AddHint(hint)
+			}
 			return ctx.Printer.Print(env)
 		}
 		rctx, cancel := context.WithTimeout(context.Background(), ctx.Flags.Timeout)
@@ -142,6 +150,9 @@ func init() {
 			} else {
 				env.AddHint("This is the newest published release.")
 			}
+		}
+		for _, hint := range stale {
+			env.AddHint(hint)
 		}
 		return ctx.Printer.Print(env)
 	})

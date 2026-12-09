@@ -128,7 +128,9 @@ Notes:
 - Without an Enterprise plan the export contains styles only and says so in
   `hints`. That is a plan limit, not a broken token: the `file_variables:read`
   scope is offered only inside an Enterprise organization and does not appear
-  on the token screen otherwise. Ship the styles; they are still real.
+  on the token screen otherwise. Ship the styles; they are still real. figctl
+  warns about it on stderr the first time a profile meets it and afterwards
+  keeps only a short `Plan limit:` entry in `hints`.
 - On that plan, recover the variables from how they are used:
 
   ```sh
@@ -350,6 +352,13 @@ Override for one call with `--profile globex`, or for a shell with
 over `FIGMA_TOKEN`. With neither set, `FIGMA_TOKEN` selects the implicit
 profile named `env`, which CI can use without a stored account. `--token-file`
 overrides the credential source for the selected profile.
+
+Figma personal access tokens expire after at most 90 days, and the API does
+not report when. The hidden login prompt asks for the expiry date shown on the
+token screen (or pass `--expires YYYY-MM-DD`); `auth status` reports it as
+`expiresAt` and `expiresInDays`, and every command adds a hint once fewer than
+14 days remain. `AUTH_INVALID` with "Token has expired" means a new token and
+another `auth login` are needed.
 
 A `FORBIDDEN` or `NOT_FOUND` on a file that clearly exists usually means the
 wrong account: the hint lists the other configured profiles. The cache is keyed

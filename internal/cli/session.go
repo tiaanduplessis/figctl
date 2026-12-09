@@ -83,6 +83,7 @@ func (c *Context) Session() (*Session, error) {
 		return nil, err
 	}
 	c.SetProfile(active)
+	c.addNotice(expiryHint(newProfileView(cfg, active.Name, time.Now())))
 	root, err := cache.Dir()
 	if err != nil {
 		return nil, err

@@ -160,6 +160,12 @@ func addProfile(ctx *Context, name string, o addOptions) error {
 	if err != nil {
 		return err
 	}
+	if o.expires == "" && ctx.Flags.TokenFile == "" && ctx.StdinIsTTY {
+		// The token came from the hidden prompt, so ask for its expiry too.
+		if o.expires, err = promptExpiry(ctx); err != nil {
+			return err
+		}
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		return err

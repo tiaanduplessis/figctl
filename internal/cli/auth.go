@@ -28,9 +28,11 @@ type authStatus struct {
 	TeamID          string           `json:"teamId,omitempty"`
 	BaseURL         string           `json:"baseUrl,omitempty"`
 	Expires         string           `json:"expires,omitempty"`
-	ExpiresInDays   *int             `json:"expiresInDays,omitempty"`
-	ProjectConfig   string           `json:"projectConfig,omitempty"`
-	RateLimit       *figma.RateLimit `json:"rateLimit,omitempty"`
+	// ExpiresAt repeats Expires under the name agents look for first.
+	ExpiresAt     string           `json:"expiresAt,omitempty"`
+	ExpiresInDays *int             `json:"expiresInDays,omitempty"`
+	ProjectConfig string           `json:"projectConfig,omitempty"`
+	RateLimit     *figma.RateLimit `json:"rateLimit,omitempty"`
 }
 
 type validationError struct {
@@ -58,6 +60,7 @@ func (s authStatus) Rows() [][]string {
 		{"teamId", s.TeamID},
 		{"baseUrl", s.BaseURL},
 		{"expires", s.Expires},
+		{"expiresAt", s.ExpiresAt},
 		{"projectConfig", s.ProjectConfig},
 	} {
 		if pair[1] != "" {
@@ -147,7 +150,12 @@ var authLoginCmd = &cobra.Command{
 	Short: "Store a token for a profile (same as profile add)",
 	Long: `Store a token for a profile. The profile name comes from the argument or
 --profile. The token is read from --token-file, from stdin when stdin is not
-a terminal, or from a hidden prompt on a terminal.`,
+a terminal, or from a hidden prompt on a terminal.
+
+Figma's API does not report when a personal access token expires, so record
+the date shown on the token screen with --expires; the hidden prompt asks for
+it when the flag is absent. Every command then warns when fewer than 14 days
+remain, and auth status reports it as expiresAt.`,
 	Example: `  figctl auth login --profile acme --expires 2026-12-01
   printf '%s' "$TOKEN" | figctl auth login acme --default`,
 	Args: cobra.MaximumNArgs(1),
@@ -248,6 +256,7 @@ func init() {
 			TeamID:      active.Profile.TeamID,
 			BaseURL:     active.Profile.BaseURL,
 			Expires:     active.Profile.Expires,
+			ExpiresAt:   active.Profile.Expires,
 		}
 		if active.Project != nil {
 			status.ProjectConfig = active.Project.Path
@@ -274,6 +283,9 @@ func init() {
 		}
 		env.Data = status
 		if hint := expiryHint(view); hint != "" {
+			env.AddHint(hint)
+		}
+		for _, hint := range ctx.staleSkillHints() {
 			env.AddHint(hint)
 		}
 		return ctx.Printer.Print(env)

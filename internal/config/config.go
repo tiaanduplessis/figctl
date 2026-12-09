@@ -23,8 +23,10 @@ const (
 	credentialFile = "credentials"
 	// ExpiresLayout is the date layout accepted by --expires.
 	ExpiresLayout = "2006-01-02"
-	// ExpiryWarning is how close to expiry a token warning is shown.
-	ExpiryWarning = 7 * 24 * time.Hour
+	// ExpiryWarning is how close to expiry a token warning is shown. Figma
+	// personal access tokens last at most 90 days, so two weeks leaves time
+	// to create the next one.
+	ExpiryWarning = 14 * 24 * time.Hour
 )
 
 var profileNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)

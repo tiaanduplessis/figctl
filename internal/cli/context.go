@@ -29,6 +29,9 @@ type Context struct {
 	profile *output.ProfileInfo
 	file    *output.FileInfo
 	store   config.Store
+	// notices are invocation wide hints, added to the first envelope.
+	notices      []string
+	skillChecked bool
 }
 
 func newContext(opts Options, cmd *cobra.Command, g *globalFlags) (*Context, error) {
@@ -56,6 +59,7 @@ func newContext(opts Options, cmd *cobra.Command, g *globalFlags) (*Context, err
 		Color:  output.ColorEnabled(g.NoColor, stdoutTTY, os.Getenv),
 		Log:    log,
 	}
+	ctx.Printer.Notices = ctx.pendingNotices
 	return ctx, nil
 }
 

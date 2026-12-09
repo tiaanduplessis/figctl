@@ -25,6 +25,7 @@ func (m meInfo) Rows() [][]string {
 
 var meCmd = &cobra.Command{
 	Use:     "me",
+	Aliases: []string{"whoami"},
 	Short:   "Show the user the active token belongs to",
 	Example: "  figctl me\n  figctl me --profile acme --json",
 	Args:    cobra.NoArgs,
