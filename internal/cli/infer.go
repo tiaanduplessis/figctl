@@ -114,8 +114,12 @@ func init() {
 
 		// When the real variables are readable, say so rather than letting a
 		// derived inventory pass for the authoritative one.
-		if vars, _, verr := session.Variables(rctx, r.FileKey); verr == nil && vars != nil {
+		vars, varsHint, verr := session.Variables(rctx, r.FileKey)
+		if verr == nil && vars != nil {
 			data.Resolved = true
+		}
+		if varsHint != "" {
+			hints = append(hints, varsHint)
 		}
 
 		env := ctx.Envelope(data)

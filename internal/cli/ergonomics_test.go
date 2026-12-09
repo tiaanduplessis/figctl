@@ -133,10 +133,14 @@ func TestPlanLimitWarningShownOncePerProfile(t *testing.T) {
 	api := setup(t)
 	api.Respond(http.MethodGet, fileKeyPath("/variables/local"), figmatest.Response{Status: 403, Body: map[string]any{"status": 403, "err": "Invalid scope(s): file_variables:read required"}})
 
-	r := execute(t, "", "node", "inspect", figmatest.FileKey, "--node", "2:3")
+	// A quiet run shows nothing, so it must not use up the one warning.
+	r := execute(t, "", "node", "inspect", figmatest.FileKey, "--node", "2:3", "--quiet")
+	ok(t, r)
+
+	r = execute(t, "", "node", "inspect", figmatest.FileKey, "--node", "2:3")
 	ok(t, r)
 	if !strings.Contains(r.stderr, "file_variables:read") {
-		t.Fatalf("first run should warn on stderr: %q", r.stderr)
+		t.Fatalf("first unquiet run should warn on stderr: %q", r.stderr)
 	}
 
 	r = execute(t, "", "node", "inspect", figmatest.FileKey, "--node", "2:3", "--refresh")
@@ -178,6 +182,13 @@ func TestExpiryHintOnEveryCommand(t *testing.T) {
 	ok(t, r)
 	if hint := hintWith(hintsOf(t, r), "expires in 10 day(s)"); hint == "" {
 		t.Fatalf("a token expiring within 14 days should be flagged on every command: %v", hintsOf(t, r))
+	}
+
+	// Local commands open no session but still use the selected profile.
+	r = execute(t, "", "version")
+	ok(t, r)
+	if hint := hintWith(hintsOf(t, r), "expires in 10 day(s)"); hint == "" {
+		t.Fatalf("version should flag the selected profile's expiry too: %v", hintsOf(t, r))
 	}
 
 	r = execute(t, "", "auth", "status")

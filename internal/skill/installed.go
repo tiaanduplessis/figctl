@@ -44,12 +44,14 @@ func Installed(home, dir string) []Copy {
 		}
 		locations = append(locations,
 			location{filepath.Join(canonicalRoot(base), "SKILL.md"), "figctl skill install" + flag},
-			location{filepath.Join(base, ".claude", "skills", "figctl", "SKILL.md"), "figctl skill install --agent claude --force" + flag},
+			location{filepath.Join(base, ".claude", "skills", "figctl", "SKILL.md"), "figctl skill install --agent claude" + flag},
 		)
 	}
 	add(home, "")
-	if dir != "" && filepath.Clean(dir) != filepath.Clean(home) {
-		add(dir, " --project")
+	if dir != "" {
+		if filepath.Clean(dir) != filepath.Clean(home) {
+			add(dir, " --project")
+		}
 		locations = append(locations, location{filepath.Join(dir, ".cursor", "rules", "figctl.mdc"), "figctl skill install --agent cursor"})
 	}
 

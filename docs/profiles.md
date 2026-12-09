@@ -160,8 +160,8 @@ figctl cache clear --profile acme --file KEY --yes    # one file
 ## Token expiry
 
 Figma personal access tokens expire after at most 90 days and the API does not
-expose the expiry date. Record it at login and figctl will warn you within seven
-days of it:
+expose the expiry date. Record it at login (the hidden token prompt asks for it,
+or pass `--expires`) and every figctl command warns you within 14 days of it:
 
 ```sh
 figctl auth login acme --expires 2026-12-01

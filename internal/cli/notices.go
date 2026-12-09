@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/tiaanduplessis/figctl/internal/cache"
+	"github.com/tiaanduplessis/figctl/internal/config"
 	"github.com/tiaanduplessis/figctl/internal/skill"
 )
 
@@ -36,11 +38,34 @@ func (c *Context) addNotice(hint string) {
 // installed skills are checked at most once a day here; version and auth
 // status check them on every run themselves.
 func (c *Context) pendingNotices() []string {
+	if !c.expiryChecked {
+		c.addNotice(c.selectedExpiryHint())
+	}
 	hints := append([]string(nil), c.notices...)
 	if !c.skillChecked && c.skillCheckDue(time.Now()) {
 		hints = append(hints, c.staleSkillHints()...)
 	}
 	return hints
+}
+
+// selectedExpiryHint warns about the token of the profile this command would
+// use, for commands that never open a session, such as version or diff. It
+// reads the config files only: no credential store, no request.
+func (c *Context) selectedExpiryHint() string {
+	c.expiryChecked = true
+	cfg, err := config.Load()
+	if err != nil {
+		return ""
+	}
+	opts, err := c.ResolveOptions(false)
+	if err != nil {
+		return ""
+	}
+	active, err := config.Select(cfg, opts)
+	if err != nil || active == nil {
+		return ""
+	}
+	return expiryHint(newProfileView(cfg, active.Name, time.Now()))
 }
 
 // staleSkillHints reports each installed figctl skill older than this binary.
@@ -107,12 +132,16 @@ func noticeShown(profile, name string) bool {
 	if err != nil {
 		return false
 	}
-	path := filepath.Join(root, noticePrefix+profile+"-"+name)
-	if _, err := os.Stat(path); err == nil {
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return false
+	}
+	// Exclusive creation lets exactly one of several parallel runs show it.
+	f, err := os.OpenFile(filepath.Join(root, noticePrefix+profile+"-"+name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if errors.Is(err, os.ErrExist) {
 		return true
 	}
-	if err := os.MkdirAll(root, 0o700); err == nil {
-		_ = os.WriteFile(path, nil, 0o600)
+	if err == nil {
+		_ = f.Close()
 	}
 	return false
 }

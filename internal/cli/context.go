@@ -30,8 +30,9 @@ type Context struct {
 	file    *output.FileInfo
 	store   config.Store
 	// notices are invocation wide hints, added to the first envelope.
-	notices      []string
-	skillChecked bool
+	notices       []string
+	skillChecked  bool
+	expiryChecked bool
 }
 
 func newContext(opts Options, cmd *cobra.Command, g *globalFlags) (*Context, error) {
