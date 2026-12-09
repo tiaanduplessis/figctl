@@ -52,7 +52,7 @@ func (s *Session) loadScope(ctx context.Context, key, nodeID, page string, depth
 		}
 		entry := nodes.Nodes[nodeID]
 		if entry == nil || entry.Document == nil {
-			return nil, nodeNotFound(nodeID, key)
+			return nil, s.nodeNotFound(nodeID, key)
 		}
 		sc := &docScope{
 			root:          entry.Document,
@@ -79,11 +79,32 @@ func (s *Session) loadScope(ctx context.Context, key, nodeID, page string, depth
 	return sc, nil
 }
 
+// wholeFileFallbackHint says why the whole document of a file is not in
+// hand, so a degraded result is not mistaken for the whole file.
 func (s *Session) wholeFileFallbackHint(key string) string {
-	if s.state(key).networkFallback {
-		return "The whole-file fetch of " + key + " recently failed; targeted requests are being used. Use --refresh to retry the whole document."
+	st := s.state(key)
+	switch {
+	case st.fallbackErr != "":
+		return "Fetching the whole document of " + key + " failed (" + st.fallbackErr + "), so targeted requests were used. Use --refresh to retry it."
+	case st.networkFallback:
+		return "A whole-document fetch of " + key + " failed or timed out in the last two minutes, so targeted requests were used. Use --refresh to retry it."
+	case st.tooLargeReason == tooLargeRefused:
+		return "Figma refused to return the whole document of " + key + " because it is too large, so targeted requests were used."
+	case st.tooLargeReason == tooLargeSize:
+		return "The whole document of " + key + " was above --max-file-mb when it was last fetched, so targeted requests were used. Raise --max-file-mb and pass --refresh to fetch it whole."
 	}
-	return "File " + key + " is above --max-file-mb."
+	return "An earlier whole-document fetch of " + key + " was refused by Figma or was above --max-file-mb, so targeted requests were used. Use --refresh to retry it."
+}
+
+// nodeNotFound is the NOT_FOUND error for a node id. When the whole
+// document is unavailable a whole-file search only reaches top level
+// frames, so the hint points at a search scoped to one page instead.
+func (s *Session) nodeNotFound(nodeID, key string) error {
+	if !s.state(key).tooLarge {
+		return nodeNotFound(nodeID, key)
+	}
+	return figctl.Newf(figctl.CodeNotFound, "node %s not found in file %s", nodeID, key).
+		WithHint("%s", "The whole document of "+key+" is not available, so a whole-file search only reaches the top level of pages not fetched before. List its pages with figctl file tree "+key+" --depth 1, then search one with figctl file find "+key+" --page <page id> --name '<glob>'.")
 }
 
 func scopeFromDocument(doc *figma.Node, components map[string]figma.Component, sets map[string]figma.ComponentSet, key, nodeID, page string) (*docScope, error) {

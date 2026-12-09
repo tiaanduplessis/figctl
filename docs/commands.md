@@ -905,12 +905,19 @@ characters of TEXT nodes; matching text is echoed, cut at 120 characters.
 Results are paged 200 at a time. The document is fetched once per file
 version and cached, so searching is free after the first call.
 
+When Figma refuses the whole document or the fetch times out, --page
+fetches that page's subtree and searches it in full. Without --page or
+--node, pages already fetched by an earlier --page or --node search are
+searched in full and the rest only to their top level nodes. The hints list
+those pages, truncated is true, and the command exits 6.
+
 Examples:
 
 ```sh
 figctl file find KEY --name "Login*"
 figctl file find KEY --type COMPONENT,COMPONENT_SET --page "Design System"
 figctl file find KEY --text "sign in"
+figctl file find KEY --text "sign in" --page 1:2
 figctl file find KEY --name "icon/*" --type VECTOR --node 2:2
 ```
 

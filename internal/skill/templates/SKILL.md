@@ -128,7 +128,7 @@ redirecting stdout saves the wrapper, not a file a token consumer can read.
 | 3 | auth error |
 | 4 | file, node, or local path not found |
 | 5 | rate limited |
-| 6 | partial success: keep `data`, inspect `data.failures` |
+| 6 | partial success: keep `data`, inspect `data.failures` (`file find`: skipped pages are in `hints`; rerun with `--page <id>`) |
 | 7 | image mismatch: keep `data`, `data.passed` is false |
 
 In JSON mode, errors carry `error.code` and `error.hint` on stdout. Exit 6 and

@@ -479,6 +479,12 @@ characters of TEXT nodes; matching text is echoed, cut at 120 characters.
 Results are paged 200 at a time. The document is fetched once per file
 version and cached, so searching is free after the first call.
 
+When Figma refuses the whole document or the fetch times out, --page
+fetches that page's subtree and searches it in full. Without --page or
+--node, pages already fetched by an earlier --page or --node search are
+searched in full and the rest only to their top level nodes. The hints list
+those pages, truncated is true, and the command exits 6.
+
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--name string` |  | name glob to match (* and ?, case-insensitive) |
