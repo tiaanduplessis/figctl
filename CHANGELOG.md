@@ -12,6 +12,8 @@ breaking change.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-09
+
 ### Added
 
 - `render --width` and `--height` compute the scale from the node's rendered
@@ -259,7 +261,9 @@ First public release. Output contract `schemaVersion` 1.
 - Files whose document exceeds `--max-file-mb` are not cached whole; those
   commands fall back to `depth=2` or per-node requests and say so in `hints`.
 
-[Unreleased]: https://github.com/tiaanduplessis/figctl/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/tiaanduplessis/figctl/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/tiaanduplessis/figctl/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/tiaanduplessis/figctl/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/tiaanduplessis/figctl/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/tiaanduplessis/figctl/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/tiaanduplessis/figctl/releases/tag/v0.1.0
