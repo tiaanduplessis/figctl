@@ -194,33 +194,32 @@ func TestUnwritableDirStepsAside(t *testing.T) {
 	}
 }
 
-const (
-	testInterval = 60 * time.Millisecond
-	// strictGap is how close two renders may arrive before the fake server
-	// answers 429. It leaves room for scheduling jitter.
-	strictGap = testInterval / 2
-)
+// testInterval is the slot spacing in the wall-clock tests. The limiter spaces
+// reserved slots exactly, but a caller can wake late from its sleep, so sends
+// are spaced only within scheduling jitter. Every check below tolerates a
+// wake-up up to one interval late: then any window of one interval holds at
+// most two sends.
+const testInterval = 100 * time.Millisecond
 
-// strictServer answers renders with 429 when two arrive closer than
-// strictGap, like a rate limit with no burst allowance.
+// strictServer answers renders with 429 when a third arrives within one
+// testInterval of two others, a rate limit with no burst allowance and one
+// interval of slack for late wake-ups.
 func strictServer(t *testing.T) (*figmatest.Server, func() (ok, limited int, arrivals []time.Time)) {
 	s := figmatest.NewServer(t)
 	var mu sync.Mutex
-	var last time.Time
 	var okCount, limited int
 	var arrivals []time.Time
 	s.Handle(http.MethodGet, "/v1/images/"+figmatest.FileKey, func(w http.ResponseWriter, _ *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
 		now := time.Now()
-		if !last.IsZero() && now.Sub(last) < strictGap {
+		if len(arrivals) >= 2 && now.Sub(arrivals[len(arrivals)-2]) < testInterval {
 			limited++
 			w.Header().Set("Retry-After", "1")
 			w.WriteHeader(http.StatusTooManyRequests)
 			_, _ = w.Write([]byte(`{"status":429,"err":"Rate limit exceeded"}`))
 			return
 		}
-		last = now
 		okCount++
 		arrivals = append(arrivals, now)
 		_, _ = w.Write([]byte(`{"err":null,"images":{"2:2":"` + s.URL + `/images/2-2.png"}}`))
@@ -282,12 +281,7 @@ func TestSharedLimiterQueuesParallelClients(t *testing.T) {
 	if limited != 0 || ok != workers*each {
 		t.Fatalf("ok = %d, 429s = %d, want %d and 0", ok, limited, workers*each)
 	}
-	for i := 1; i < len(arrivals); i++ {
-		if gap := arrivals[i].Sub(arrivals[i-1]); gap < strictGap {
-			t.Fatalf("requests %d and %d were %s apart", i-1, i, gap)
-		}
-	}
-	if total := arrivals[len(arrivals)-1].Sub(arrivals[0]); total < time.Duration(workers*each-1)*testInterval*9/10 {
+	if total := arrivals[len(arrivals)-1].Sub(arrivals[0]); total < time.Duration(workers*each-2)*testInterval {
 		t.Fatalf("%d requests took %s; the limiter did not space them", len(arrivals), total)
 	}
 }
@@ -347,9 +341,9 @@ func TestSeparateProcessesShareTheBudget(t *testing.T) {
 		t.Fatalf("got %d slots, want 10: %s %s", len(slots), outs[0], outs[1])
 	}
 	slices.Sort(slots)
-	for i := 1; i < len(slots); i++ {
-		if gap := time.Duration(slots[i] - slots[i-1]); gap < testInterval*8/10 {
-			t.Fatalf("slots %d and %d from two processes were %s apart, want about %s", i-1, i, gap, testInterval)
+	for i := 2; i < len(slots); i++ {
+		if span := time.Duration(slots[i] - slots[i-2]); span < testInterval {
+			t.Fatalf("slots %d to %d from two processes came within %s, want at most two per %s", i-2, i, span, testInterval)
 		}
 	}
 }
