@@ -1,6 +1,6 @@
 module github.com/tiaanduplessis/figctl
 
-go 1.27.1
+go 1.27.4
 
 require (
 	github.com/invopop/jsonschema v0.14.0

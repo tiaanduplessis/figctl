@@ -5,7 +5,8 @@ gate, and the conventions a new command has to follow.
 
 ## Setup
 
-figctl needs Go 1.27 and these tools on `PATH`:
+figctl needs Go 1.27.4 or later and these tools on `PATH`. With the default
+`GOTOOLCHAIN=auto`, an older Go 1.27 downloads 1.27.4 on first use:
 
 ```sh
 go install golang.org/x/tools/cmd/goimports@v0.50.0

@@ -73,6 +73,14 @@ breaking change.
   `--max-file-mb`. Node-not-found errors on such files suggest a
   page-scoped search instead of a whole-file search.
 
+### Security
+
+- figctl now requires Go 1.27.4, which fixes GO-2026-6859, an HTTP/1 server
+  crash in `net/http` reported by `govulncheck`. Building a version that
+  includes this change with Go 1.27.1 to 1.27.3 selects Go 1.27.4 or later
+  automatically under the default `GOTOOLCHAIN=auto`, so the binary no
+  longer embeds the vulnerable standard library.
+
 ## [0.2.0] - 2026-10-27
 
 ### Added
