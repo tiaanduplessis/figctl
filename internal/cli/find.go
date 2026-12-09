@@ -162,7 +162,7 @@ func findByPage(ctx context.Context, s *Session, key, page string, filter nodeFi
 
 // gapHint names the pages a search did not reach below their top level
 // nodes and how to search them.
-func gapHint(key string, res *findResult) string {
+func gapHint(res *findResult) string {
 	names := make([]string, 0, len(res.gaps))
 	for _, canvas := range res.gaps {
 		names = append(names, canvas.ID+" \""+strings.Join(strings.Fields(canvas.Name), " ")+"\"")
@@ -246,7 +246,7 @@ func init() {
 		}
 		if len(res.gaps) > 0 {
 			env.Truncated = true
-			env.AddHint(gapHint(r.FileKey, res))
+			env.AddHint(gapHint(res))
 		}
 		switch {
 		case len(hits) > 0:
