@@ -72,8 +72,9 @@ func Installed(home, dir string) []Copy {
 		update := loc.update
 		if info, err := os.Lstat(filepath.Dir(loc.path)); loc.claude && err == nil && info.IsDir() {
 			// A copied Claude directory, not the usual link: install skips it
-			// unless forced, and forcing replaces the whole directory.
-			update += " --force (this replaces " + filepath.Dir(loc.path) + " with a link to the canonical skill)"
+			// unless forced, and forcing also overwrites unowned canonical
+			// files, so the preview comes first.
+			update += " --force --dry-run to preview, then without --dry-run; --force replaces " + filepath.Dir(loc.path) + " with a link and overwrites the canonical .agents/skills/figctl files"
 		}
 		out = append(out, Copy{Path: loc.path, Version: version, Update: update})
 	}

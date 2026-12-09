@@ -111,7 +111,7 @@ func TestInstalledFlagsCopiedClaudeDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := Installed(home, project)
-	if len(got) != 1 || got[0].Path != path || !strings.HasPrefix(got[0].Update, "figctl skill install --agent claude --force (this replaces ") {
+	if len(got) != 1 || got[0].Path != path || !strings.HasPrefix(got[0].Update, "figctl skill install --agent claude --force --dry-run") || !strings.Contains(got[0].Update, ".agents/skills/figctl") {
 		t.Fatalf("a copied Claude directory needs --force, and the hint must say what it replaces: %+v", got)
 	}
 }
