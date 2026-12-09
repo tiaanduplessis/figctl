@@ -13,14 +13,12 @@ It returns design data and files for implementing a design in the codebase.
 
 Check `figctl version`. If missing, use the project's installation method or
 `npm install -g figctl` (macOS, Linux, Windows). Installing this
-skill does not install the CLI. A hint that this skill is older than the binary
-means this copy is stale: suggest the `figctl skill install` command it names.
+skill does not install the CLI. Stale-skill and token-expiry hints name their fix.
 
 For Figma API commands, run `figctl auth status` and check the selected account.
 If authentication is missing, have the user run `figctl auth login <name>` with
 its hidden prompt, or supply credentials through their secret manager using
 `FIGMA_TOKEN` or `--token-file`. Never put a token in chat, logs, or arguments.
-An expiry hint means the user should create a new token and log in again.
 `figctl diff`, `schema`, and `skill print` need no credentials or network.
 
 ## File and node references
@@ -111,8 +109,7 @@ Success responses wrap the payload in `data`:
 ```
 
 Read `hints`: they explain degradation, truncation, and useful next steps.
-Keep stderr: it carries real warnings. A plan limit (no `file_variables:read`
-outside Enterprise) warns once per profile, then appears only in `hints`.
+Keep stderr for real warnings; a `file_variables:read` plan limit warns once.
 `--fields a,b` selects top-level keys of `data`; it does not trim nested arrays.
 `file find` and `comments list` return `data` as an array, not an object with
 `matches` or `comments`. Comment `user` is a string. Context layout is under
