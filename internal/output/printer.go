@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -50,12 +51,25 @@ type Printer struct {
 	Fields []string
 	Color  bool
 	Log    *Logger
+	// Notices, when set, supplies hints that apply to the whole invocation
+	// rather than to one command, such as a token about to expire. It is
+	// called once, by the first envelope printed, and hints the command
+	// already added are not repeated.
+	Notices func() []string
 }
 
 // Print renders a success envelope.
 func (p *Printer) Print(env *Envelope) error {
 	if env.Hints == nil {
 		env.Hints = []string{}
+	}
+	if notices := p.Notices; notices != nil {
+		p.Notices = nil
+		for _, hint := range notices() {
+			if !slices.Contains(env.Hints, hint) {
+				env.Hints = append(env.Hints, hint)
+			}
+		}
 	}
 	switch p.Mode {
 	case ModeJSON:

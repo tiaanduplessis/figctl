@@ -229,6 +229,11 @@ Store a token for a profile. The profile name comes from the argument or
 --profile. The token is read from --token-file, from stdin when stdin is not
 a terminal, or from a hidden prompt on a terminal.
 
+Figma's API does not report when a personal access token expires, so record
+the date shown on the token screen with --expires; the hidden prompt asks for
+it when the flag is absent. Every command then warns when fewer than 14 days
+remain, and auth status reports it as expiresAt.
+
 Examples:
 
 ```sh
@@ -841,6 +846,8 @@ replacing an existing output but never an input. Its parent directory must exist
 Red marks mismatches, yellow marks ignored anti-aliasing, and unchanged areas
 are faded. Without --out, only the comparison result is produced.
 
+Aliases: `compare`
+
 Examples:
 
 ```sh
@@ -1128,6 +1135,8 @@ Show the user the active token belongs to
 ```
 figctl me
 ```
+
+Aliases: `whoami`
 
 Examples:
 

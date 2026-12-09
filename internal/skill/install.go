@@ -687,7 +687,7 @@ func cursorRule() string {
 	b.WriteString("description: " + Description + "\n")
 	b.WriteString("alwaysApply: false\n")
 	b.WriteString("---\n\n")
-	b.WriteString(Marker + "\n\n")
+	b.WriteString(markerLine() + "\n\n")
 	b.WriteString(portableBody())
 	return b.String()
 }

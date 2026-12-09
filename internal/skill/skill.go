@@ -17,10 +17,21 @@ import (
 //go:embed templates/SKILL.md templates/reference/commands.md templates/reference/output-schemas.md templates/reference/workflows.md
 var templates embed.FS
 
-// Marker is written into every whole file figctl owns. Installs replace a
-// file that carries it and refuse to touch one that does not unless
-// forced, so a hand written document is never clobbered.
-const Marker = "<!-- figctl-skill: written by figctl skill install; local edits are replaced -->"
+// Marker opens the ownership comment written into every whole file figctl
+// owns. Installs replace a file that carries it and refuse to touch one that
+// does not unless forced, so a hand written document is never clobbered. It
+// is matched as a prefix, so files written before the comment carried a
+// version are still recognized.
+const Marker = "<!-- figctl-skill: written by figctl skill install"
+
+// Version is the figctl version stamped into the ownership comment. The CLI
+// sets it at startup so an installed copy records which binary wrote it.
+var Version = "dev"
+
+// markerLine is the full ownership comment for the running version.
+func markerLine() string {
+	return Marker + " " + Version + "; local edits are replaced -->"
+}
 
 // BlockBegin and BlockEnd delimit the figctl section inside a shared
 // instruction file such as AGENTS.md. Re-installing replaces what is
@@ -120,9 +131,9 @@ func withMarker(content string) string {
 		return content
 	}
 	if head, rest, ok := splitFrontMatter(content); ok {
-		return head + Marker + "\n\n" + strings.TrimLeft(rest, "\n")
+		return head + markerLine() + "\n\n" + strings.TrimLeft(rest, "\n")
 	}
-	return Marker + "\n\n" + content
+	return markerLine() + "\n\n" + content
 }
 
 // splitFrontMatter separates a leading YAML front matter block (including

@@ -83,6 +83,11 @@ func (c *Context) Session() (*Session, error) {
 		return nil, err
 	}
 	c.SetProfile(active)
+	c.expiryChecked = true
+	if c.Flags.TokenFile == "" {
+		// The recorded expiry belongs to the stored token, not to a token file.
+		c.addNotice(expiryHint(newProfileView(cfg, active.Name, time.Now())))
+	}
 	root, err := cache.Dir()
 	if err != nil {
 		return nil, err

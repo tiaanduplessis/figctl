@@ -82,3 +82,20 @@ func confirm(ctx *Context, question string) error {
 	}
 	return figctl.New(figctl.CodeUsage, "cancelled").WithHint("Answer y to confirm, or pass --yes.")
 }
+
+// promptExpiry asks for the token expiry date after the hidden token prompt.
+// Figma's API does not report when a personal access token expires, so the
+// date the user chose on the token screen is the only source. An empty answer
+// skips it.
+func promptExpiry(ctx *Context) (string, error) {
+	fmt.Fprint(ctx.Stderr, "Token expiry date from the Figma token screen (YYYY-MM-DD, Enter to skip): ")
+	line, err := bufio.NewReader(ctx.Stdin).ReadString('\n')
+	if err != nil && err != io.EOF {
+		return "", figctl.Wrap(figctl.CodeInternal, err, "reading expiry date: "+err.Error())
+	}
+	expires := strings.TrimSpace(line)
+	if err := config.ValidateExpires(expires); err != nil {
+		return "", err
+	}
+	return expires, nil
+}

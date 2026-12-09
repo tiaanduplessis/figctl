@@ -20,6 +20,17 @@ breaking change.
   rate limits through a lock file in the cache directory, instead of all
   receiving 429. A 429 holds the tier for every process until its
   `Retry-After`.
+- `figctl version` and `figctl auth status` hint when an installed figctl skill
+  is older than the binary, naming its path and the `figctl skill install`
+  command that updates it. Other commands check at most once a day. Installed
+  skills now record the figctl version in their ownership comment; the check
+  only reads them.
+- `compare` is an alias for `diff`, and `whoami` an alias for `me`.
+- `auth login` and `profile add` ask for the token expiry date after the hidden
+  token prompt. Figma's API does not report token expiry, so the date comes
+  from the user. `auth status` adds `expiresAt`, and every command hints when
+  the token expires within 14 days (was 7, and only `auth status` and
+  `profile` commands).
 
 ### Changed
 
@@ -32,6 +43,9 @@ breaking change.
 - A `Retry-After` longer than a minute is reported as `RATE_LIMITED` at once,
   with its real value in `retryAfterSeconds`, instead of being capped at 60
   seconds and retried.
+- The missing `file_variables:read` scope and the Enterprise variables plan
+  limit are warned about on stderr once per profile. Later runs keep a short
+  `Plan limit:` entry in `hints` and leave stderr for real warnings.
 
 ## [0.2.0] - 2026-10-27
 

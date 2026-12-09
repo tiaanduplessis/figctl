@@ -110,6 +110,11 @@ Store a token for a profile. The profile name comes from the argument or
 --profile. The token is read from --token-file, from stdin when stdin is not
 a terminal, or from a hidden prompt on a terminal.
 
+Figma's API does not report when a personal access token expires, so record
+the date shown on the token screen with --expires; the hidden prompt asks for
+it when the flag is absent. Every command then warns when fewer than 14 days
+remain, and auth status reports it as expiresAt.
+
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--base-url string` |  | API base URL, for example https://api-figma-gov.com |
@@ -415,6 +420,8 @@ Compare local PNG screenshots and optionally write a visual diff.
 figctl diff [expected.png] <actual.png> [flags]
 ```
 
+Aliases: compare
+
 Compare two local PNGs without credentials or network requests.
 Use --manifest render.json (or a node context JSON envelope) to select the
 expected PNG without guessing its filename. Pass --node for a multi-node
@@ -645,6 +652,8 @@ Show the user the active token belongs to.
 ```
 figctl me
 ```
+
+Aliases: whoami
 
 Example:
 
