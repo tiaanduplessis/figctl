@@ -204,30 +204,41 @@ func runDiffBatch(ctx *Context, expectedDir, actualDir string, opts imagediff.Op
 	}
 	if s.Failed > 0 {
 		return ctx.PrintPartial(env, figctl.Newf(figctl.CodeImageMismatch, "%d of %d pairs did not pass; %s", s.Failed, s.Pairs, s).
-			WithHint("Read each failing diff; bounds and regions locate the changes."))
+			WithHint("Size mismatches name a crop in their note; other failures have a diffPath when --out is set, and bounds and regions locate the changes."))
 	}
 	return ctx.Printer.Print(env)
 }
 
-// prepareDiffPath creates the parent of one diff PNG and checks that,
-// with symlinks resolved, it does not lead into either input directory.
+// prepareDiffPath checks that one diff PNG, with symlinks resolved, does
+// not lead into either input directory, then creates its parent.
 func prepareDiffPath(path string, inputs ...string) error {
+	for _, in := range inputs {
+		if within(in, path) {
+			return usageErr("diff output "+path+" leads into an input directory", "Choose a diff directory outside both input directories.")
+		}
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return figctl.Wrap(figctl.CodeImageIO, err, "creating diff directory: "+err.Error())
-	}
-	resolved := resolveExisting(path)
-	for _, in := range inputs {
-		if within(resolveExisting(in), resolved) {
-			return usageErr("diff output "+resolved+" is inside an input directory", "Choose a diff directory outside both input directories.")
-		}
 	}
 	return nil
 }
 
-// within reports whether path is dir or inside it.
+// within reports whether path is dir or inside it. It compares the existing
+// ancestors of path with dir by file identity, so symlinks and
+// case-insensitive spellings cannot hide containment.
 func within(dir, path string) bool {
-	rel, err := filepath.Rel(dir, path)
-	return err == nil && (rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))))
+	target, err := os.Stat(dir)
+	if err != nil {
+		return false
+	}
+	for p := resolveExisting(path); ; p = filepath.Dir(p) {
+		if info, err := os.Stat(p); err == nil && os.SameFile(target, info) {
+			return true
+		}
+		if filepath.Dir(p) == p {
+			return false
+		}
+	}
 }
 
 // listPNGs maps slash-separated relative paths to absolute paths for every
@@ -262,10 +273,8 @@ func batchOutDir(out string, inputs ...string) (string, error) {
 	if err != nil {
 		return "", figctl.Wrap(figctl.CodeImageIO, err, err.Error())
 	}
-	resolved := resolveExisting(abs)
 	for _, in := range inputs {
-		dir := resolveExisting(in)
-		if within(dir, resolved) || within(resolved, dir) {
+		if within(in, abs) || within(abs, in) {
 			return "", usageErr("--out must not contain or be inside an input directory", "Choose a diff directory outside both input directories.")
 		}
 	}

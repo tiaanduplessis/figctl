@@ -329,3 +329,20 @@ func TestDiffBatchOutputSafety(t *testing.T) {
 		t.Fatalf("symlinked root: %v", s)
 	}
 }
+
+// Containment is checked by file identity, not path spelling.
+func TestDiffBatchOutputCaseAlias(t *testing.T) {
+	isolate(t)
+	e, a := batchDirs(t)
+	alias := filepath.Join(filepath.Dir(e), strings.ToUpper(filepath.Base(e)))
+	if _, err := os.Stat(alias); err != nil {
+		t.Skip("case-sensitive file system")
+	}
+	r := execute(t, "", "diff", e, a, "--out", filepath.Join(alias, "archive"))
+	if r.code != 2 || errorCode(t, r) != "USAGE" {
+		t.Fatalf("%+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(e, "archive")); !os.IsNotExist(err) {
+		t.Fatal("rejected --out was created")
+	}
+}
