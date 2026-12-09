@@ -46,7 +46,10 @@ func (s *Session) Variables(ctx context.Context, key string) (*figma.GetLocalVar
 // and stay quiet on stderr, so real warnings are not buried under it.
 func (s *Session) planLimit(name, warning, short string) string {
 	if s.ctx.Flags.Quiet {
-		// Nothing reaches stderr, so the warning has not been seen yet.
+		// Nothing reaches stderr, so a quiet run must not mark it as seen.
+		if noticeSeen(s.Active.Name, name) {
+			return short
+		}
 		return warning
 	}
 	if noticeShown(s.Active.Name, name) {

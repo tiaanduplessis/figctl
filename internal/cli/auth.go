@@ -282,7 +282,7 @@ func init() {
 			status.RateLimit = &rl
 		}
 		env.Data = status
-		if hint := expiryHint(view); hint != "" {
+		if hint := expiryHint(view); hint != "" && ctx.Flags.TokenFile == "" {
 			env.AddHint(hint)
 		}
 		for _, hint := range ctx.staleSkillHints() {

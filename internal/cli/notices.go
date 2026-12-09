@@ -53,6 +53,10 @@ func (c *Context) pendingNotices() []string {
 // reads the config files only: no credential store, no request.
 func (c *Context) selectedExpiryHint() string {
 	c.expiryChecked = true
+	if c.Flags.TokenFile != "" {
+		// The recorded expiry belongs to the stored token, not to a token file.
+		return ""
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		return ""
@@ -124,19 +128,39 @@ func (c *Context) skillCheckDue(now time.Time) bool {
 	return os.WriteFile(path, []byte(today+"\n"), 0o600) == nil
 }
 
+// noticePath is the file recording that a profile has seen a notice.
+func noticePath(profile, name string) (string, error) {
+	root, err := cache.Dir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, noticePrefix+profile+"-"+name), nil
+}
+
+// noticeSeen reports whether a profile has already seen the named notice,
+// without recording anything.
+func noticeSeen(profile, name string) bool {
+	path, err := noticePath(profile, name)
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(path)
+	return err == nil
+}
+
 // noticeShown reports whether a profile has already seen the named notice,
 // and records that it now has. When the record cannot be written the notice
 // counts as unseen, which keeps the full warning.
 func noticeShown(profile, name string) bool {
-	root, err := cache.Dir()
+	path, err := noticePath(profile, name)
 	if err != nil {
 		return false
 	}
-	if err := os.MkdirAll(root, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return false
 	}
 	// Exclusive creation lets exactly one of several parallel runs show it.
-	f, err := os.OpenFile(filepath.Join(root, noticePrefix+profile+"-"+name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if errors.Is(err, os.ErrExist) {
 		return true
 	}

@@ -36,6 +36,8 @@ const headBytes = 4096
 func Installed(home, dir string) []Copy {
 	type location struct {
 		path, update string
+		// claude marks the Claude skill directory, normally a link.
+		claude bool
 	}
 	var locations []location
 	add := func(base, flag string) {
@@ -43,8 +45,8 @@ func Installed(home, dir string) []Copy {
 			return
 		}
 		locations = append(locations,
-			location{filepath.Join(canonicalRoot(base), "SKILL.md"), "figctl skill install" + flag},
-			location{filepath.Join(base, ".claude", "skills", "figctl", "SKILL.md"), "figctl skill install --agent claude" + flag},
+			location{filepath.Join(canonicalRoot(base), "SKILL.md"), "figctl skill install" + flag, false},
+			location{filepath.Join(base, ".claude", "skills", "figctl", "SKILL.md"), "figctl skill install --agent claude" + flag, true},
 		)
 	}
 	add(home, "")
@@ -52,7 +54,7 @@ func Installed(home, dir string) []Copy {
 		if filepath.Clean(dir) != filepath.Clean(home) {
 			add(dir, " --project")
 		}
-		locations = append(locations, location{filepath.Join(dir, ".cursor", "rules", "figctl.mdc"), "figctl skill install --agent cursor"})
+		locations = append(locations, location{path: filepath.Join(dir, ".cursor", "rules", "figctl.mdc"), update: "figctl skill install --agent cursor"})
 	}
 
 	var out []Copy
@@ -67,7 +69,13 @@ func Installed(home, dir string) []Copy {
 		if !ok {
 			continue
 		}
-		out = append(out, Copy{Path: loc.path, Version: version, Update: loc.update})
+		update := loc.update
+		if info, err := os.Lstat(filepath.Dir(loc.path)); loc.claude && err == nil && info.IsDir() {
+			// A copied Claude directory, not the usual link: install skips it
+			// unless forced, and forcing replaces the whole directory.
+			update += " --force (this replaces " + filepath.Dir(loc.path) + " with a link to the canonical skill)"
+		}
+		out = append(out, Copy{Path: loc.path, Version: version, Update: update})
 	}
 	return out
 }

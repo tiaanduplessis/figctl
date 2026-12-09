@@ -155,6 +155,13 @@ func TestPlanLimitWarningShownOncePerProfile(t *testing.T) {
 	if len(hint) > 160 {
 		t.Fatalf("the repeated hint should be short, got %d chars: %s", len(hint), hint)
 	}
+
+	// A quiet run after the warning was seen gets the short hint too.
+	r = execute(t, "", "node", "inspect", figmatest.FileKey, "--node", "2:3", "--quiet")
+	ok(t, r)
+	if hint := hintWith(hintsOf(t, r), "Plan limit:"); hint == "" {
+		t.Fatalf("quiet run after the warning was seen should keep the short hint: %v", hintsOf(t, r))
+	}
 }
 
 func TestCommandAliases(t *testing.T) {
@@ -189,6 +196,19 @@ func TestExpiryHintOnEveryCommand(t *testing.T) {
 	ok(t, r)
 	if hint := hintWith(hintsOf(t, r), "expires in 10 day(s)"); hint == "" {
 		t.Fatalf("version should flag the selected profile's expiry too: %v", hintsOf(t, r))
+	}
+
+	// A token file replaces the stored token, so its recorded expiry does not apply.
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(tokenFile, []byte(figmatest.Token), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"version"}, {"file", "info", figmatest.FileKey}, {"auth", "status"}} {
+		r = execute(t, "", append(args, "--token-file", tokenFile)...)
+		ok(t, r)
+		if hint := hintWith(hintsOf(t, r), "expires in"); hint != "" {
+			t.Fatalf("%v with --token-file must not report the stored token's expiry: %s", args, hint)
+		}
 	}
 
 	r = execute(t, "", "auth", "status")

@@ -100,3 +100,18 @@ func TestInstalledReadsStamps(t *testing.T) {
 		t.Fatalf("cursor copy = %+v", got[1])
 	}
 }
+
+func TestInstalledFlagsCopiedClaudeDirectory(t *testing.T) {
+	home, project := dirs(t)
+	path := filepath.Join(home, ".claude", "skills", "figctl", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(legacyMarker+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := Installed(home, project)
+	if len(got) != 1 || got[0].Path != path || !strings.HasPrefix(got[0].Update, "figctl skill install --agent claude --force (this replaces ") {
+		t.Fatalf("a copied Claude directory needs --force, and the hint must say what it replaces: %+v", got)
+	}
+}
