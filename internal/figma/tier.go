@@ -21,6 +21,12 @@ const (
 // published table. Endpoints it does not list are not throttled.
 func tierOf(method, path string) Tier {
 	segs := strings.Split(strings.Trim(path, "/"), "/")
+	if len(segs) == 4 && segs[0] == "v2" && (segs[1] == "teams" || segs[1] == "folders") {
+		if segs[3] == "meta" {
+			return Tier3
+		}
+		return Tier2
+	}
 	if len(segs) < 2 || segs[0] != "v1" {
 		return TierNone
 	}

@@ -102,62 +102,95 @@ func New(opts Options) *Limiter {
 
 // Wait reserves the next slot of the tier and sleeps until it comes. When
 // the slot is further away than the limiter will wait, or past the context
-// deadline, it reserves nothing and returns RATE_LIMITED at once.
+// deadline, it reserves nothing and returns RATE_LIMITED at once. A 429
+// another process reports while this one waits holds it too.
 func (l *Limiter) Wait(ctx context.Context, tier figma.Tier) error {
 	rate, ok := l.opts.Rates[tier]
 	if !ok || rate.Interval <= 0 || rate.Burst <= 0 {
 		return nil
 	}
-	limit := l.opts.MaxWait
-	if deadline, ok := ctx.Deadline(); ok {
-		limit = min(limit, deadline.Sub(l.opts.Now()))
-	}
 	var wait time.Duration
-	err := l.update(func(st state, now time.Time) bool {
+	var granted bool
+	err := l.update(ctx, func(st state, now time.Time) bool {
 		tat := st.get(tier)
 		if tat.Before(now) {
 			tat = now
 		}
 		next := tat.Add(rate.Interval)
 		wait = max(next.Add(-time.Duration(rate.Burst)*rate.Interval).Sub(now), 0)
-		if wait > 0 && wait > limit {
+		if wait > l.limit(ctx, now) {
 			return false
 		}
 		st.set(tier, next)
+		granted = true
 		return true
 	})
 	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		l.opts.Debugf("rate limiter unavailable, sending unthrottled: %v", err)
 		return nil
 	}
-	if wait > 0 && wait > limit {
-		secs := int(wait.Round(time.Second) / time.Second)
-		e := figctl.Newf(figctl.CodeRateLimited, "too many figctl requests queued for Figma's Tier %d budget; the next slot is in %ds", tier, secs).
-			WithHint("Other figctl processes for this profile are using the rate limit. Run renders one at a time and pass several nodes to one command (--node a,b,c) rather than starting commands in parallel; retry after %ds.", secs)
-		e.RetryAfterSeconds = secs
-		return e
+	for {
+		if !granted {
+			return queueFull(tier, wait)
+		}
+		if wait > 0 {
+			l.opts.Debugf("rate limit: queued %s for a Tier %d slot", wait.Round(time.Millisecond), tier)
+			if err := l.opts.Sleep(ctx, wait); err != nil {
+				return err
+			}
+		}
+		// Check for a hold published while this caller slept.
+		wait = 0
+		err := l.update(ctx, func(st state, now time.Time) bool {
+			if held := st.held(tier); held.After(now) {
+				wait = held.Sub(now)
+				granted = wait <= l.limit(ctx, now)
+			}
+			return false
+		})
+		if err != nil || wait == 0 {
+			return nil
+		}
 	}
-	if wait > 0 {
-		l.opts.Debugf("rate limit: queued %s for a Tier %d slot", wait.Round(time.Millisecond), tier)
-		return l.opts.Sleep(ctx, wait)
+}
+
+// limit is how long a caller may still queue.
+func (l *Limiter) limit(ctx context.Context, now time.Time) time.Duration {
+	limit := l.opts.MaxWait
+	if deadline, ok := ctx.Deadline(); ok {
+		limit = min(limit, deadline.Sub(now))
 	}
-	return nil
+	return limit
+}
+
+func queueFull(tier figma.Tier, wait time.Duration) error {
+	secs := int(wait.Round(time.Second) / time.Second)
+	e := figctl.Newf(figctl.CodeRateLimited, "too many figctl requests queued for Figma's Tier %d budget; the next slot is in %ds", tier, secs).
+		WithHint("Other figctl processes for this profile are using the rate limit. Run renders one at a time and pass several nodes to one command (--node a,b,c) rather than starting commands in parallel; retry after %ds.", secs)
+	e.RetryAfterSeconds = secs
+	return e
 }
 
 // Backoff holds the tier for d after a 429, so the processes sharing the
-// budget wait for it instead of each being rejected. The bucket restarts
-// empty: requests after the hold are spaced one interval apart.
+// budget wait for it instead of each being rejected, including those already
+// queued. The bucket restarts empty: requests after the hold are spaced one
+// interval apart.
 func (l *Limiter) Backoff(tier figma.Tier, d time.Duration) {
 	rate, ok := l.opts.Rates[tier]
 	if !ok || rate.Interval <= 0 || rate.Burst <= 0 || d <= 0 {
 		return
 	}
-	err := l.update(func(st state, now time.Time) bool {
-		held := now.Add(d + time.Duration(rate.Burst-1)*rate.Interval)
-		if st.get(tier).After(held) {
-			return false
+	err := l.update(context.Background(), func(st state, now time.Time) bool {
+		until := now.Add(d)
+		if until.After(st.held(tier)) {
+			st.hold(tier, until)
 		}
-		st.set(tier, held)
+		if tat := until.Add(time.Duration(rate.Burst-1) * rate.Interval); tat.After(st.get(tier)) {
+			st.set(tier, tat)
+		}
 		return true
 	})
 	if err != nil {
@@ -165,7 +198,8 @@ func (l *Limiter) Backoff(tier figma.Tier, d time.Duration) {
 	}
 }
 
-// state maps a tier to the time its bucket is next empty, in Unix nanoseconds.
+// state maps a tier to the time its bucket is next empty, and "<tier>h" to
+// the end of a 429 hold, in Unix nanoseconds.
 type state map[string]int64
 
 func (s state) get(t figma.Tier) time.Time {
@@ -177,9 +211,18 @@ func (s state) get(t figma.Tier) time.Time {
 
 func (s state) set(t figma.Tier, at time.Time) { s[strconv.Itoa(int(t))] = at.UnixNano() }
 
+func (s state) held(t figma.Tier) time.Time {
+	if n, ok := s[strconv.Itoa(int(t))+"h"]; ok {
+		return time.Unix(0, n)
+	}
+	return time.Time{}
+}
+
+func (s state) hold(t figma.Tier, until time.Time) { s[strconv.Itoa(int(t))+"h"] = until.UnixNano() }
+
 // update runs fn on the state under the file lock and writes the state back
 // when fn reports a change.
-func (l *Limiter) update(fn func(st state, now time.Time) bool) error {
+func (l *Limiter) update(ctx context.Context, fn func(st state, now time.Time) bool) error {
 	if err := os.MkdirAll(l.opts.Dir, 0o750); err != nil {
 		return err
 	}
@@ -188,7 +231,7 @@ func (l *Limiter) update(fn func(st state, now time.Time) bool) error {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	if err := acquire(f); err != nil {
+	if err := acquire(ctx, f); err != nil {
 		return err
 	}
 	defer func() { _ = unlock(f) }()
@@ -214,7 +257,7 @@ func (l *Limiter) update(fn func(st state, now time.Time) bool) error {
 
 // acquire takes the exclusive lock, polling so a stuck holder cannot hang
 // the caller.
-func acquire(f *os.File) error {
+func acquire(ctx context.Context, f *os.File) error {
 	deadline := time.Now().Add(lockTimeout)
 	for {
 		ok, err := tryLock(f)
@@ -227,7 +270,9 @@ func acquire(f *os.File) error {
 		if time.Now().After(deadline) {
 			return fmt.Errorf("lock %s held for over %s", f.Name(), lockTimeout)
 		}
-		time.Sleep(lockPoll)
+		if err := sleep(ctx, lockPoll); err != nil {
+			return err
+		}
 	}
 }
 

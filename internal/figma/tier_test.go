@@ -22,7 +22,10 @@ func TestTierOf(t *testing.T) {
 		{http.MethodGet, "/v1/files/KEY/styles", Tier3},
 		{http.MethodGet, "/v1/teams/1/components", Tier3},
 		{http.MethodGet, "/v1/me", Tier3},
-		{http.MethodGet, "/v1/folders/1", TierNone},
+		{http.MethodGet, "/v2/teams/1/folders", Tier2},
+		{http.MethodGet, "/v2/folders/1/files", Tier2},
+		{http.MethodGet, "/v2/folders/1/meta", Tier3},
+		{http.MethodGet, "/v1/unknown/1", TierNone},
 	}
 	for _, tc := range cases {
 		if got := tierOf(tc.method, tc.path); got != tc.want {

@@ -83,6 +83,32 @@ func TestWaitSpendsBurstThenSpacesRequests(t *testing.T) {
 	}
 }
 
+func TestQueuedCallerHonoursAHoldPublishedWhileItSleeps(t *testing.T) {
+	clock := &fakeClock{now: time.Unix(1_700_000_000, 0)}
+	dir := t.TempDir()
+	rates := map[figma.Tier]ratelimit.Rate{figma.Tier1: {Interval: time.Second, Burst: 1}}
+	other := ratelimit.New(ratelimit.Options{Dir: dir, Rates: rates, Now: clock.Now, Sleep: clock.Sleep})
+	published := false
+	l := ratelimit.New(ratelimit.Options{Dir: dir, Rates: rates, Now: clock.Now, Sleep: func(ctx context.Context, d time.Duration) error {
+		// Another process receives a 429 with Retry-After 5s just as this
+		// caller starts waiting for its reserved slot.
+		if !published {
+			published = true
+			other.Backoff(figma.Tier1, 5*time.Second)
+		}
+		return clock.Sleep(ctx, d)
+	}})
+	ctx := context.Background()
+	for range 2 {
+		if err := l.Wait(ctx, figma.Tier1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := []time.Duration{time.Second, 4 * time.Second}; !slices.Equal(clock.sleeps, want) {
+		t.Fatalf("sleeps = %v, want %v: the queued caller must wait out the hold", clock.sleeps, want)
+	}
+}
+
 func TestUnwritableDirStepsAside(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "not-a-dir")
 	if err := os.WriteFile(file, nil, 0o600); err != nil {

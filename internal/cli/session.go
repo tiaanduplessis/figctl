@@ -418,6 +418,12 @@ func (s *Session) FileRaw(ctx context.Context, key string) (json.RawMessage, err
 				s.ctx.Log.Warnf("fetching the whole document of %s failed (%v); using targeted requests instead", key, figctl.From(err).Message)
 				st.tooLarge = true
 				return nil, errTooLarge
+			case figctl.From(err).Code == figctl.CodeRateLimited && figctl.From(err).HTTPStatus == 0:
+				// The local queue was longer than the speculative budget, and
+				// nothing was sent. The targeted requests get the rest of it.
+				s.ctx.Log.Warnf("other figctl processes are using the rate limit; using targeted requests for %s instead of the whole document", key)
+				st.tooLarge = true
+				return nil, errTooLarge
 			}
 			return nil, err
 		}
@@ -610,7 +616,12 @@ func joinIDs(ids []string) string {
 func parseNodeFlags(values []string, r ref.Ref) ([]string, error) {
 	var ids []string
 	for _, v := range values {
-		for _, part := range splitNodeList(v) {
+		parts := splitNodeList(v)
+		if len(parts) == 0 {
+			return nil, figctl.Newf(figctl.CodeUsage, "invalid node id %q", v).
+				WithHint("Pass a node id like 1:2 or 1-2, or a Figma URL containing node-id=1-2.")
+		}
+		for _, part := range parts {
 			id, err := parseNodeArg(part)
 			if err != nil {
 				return nil, err

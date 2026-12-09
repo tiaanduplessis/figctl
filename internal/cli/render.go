@@ -232,7 +232,7 @@ func init() {
 		if fit.set() {
 			for _, res := range data.Items {
 				if got := fit.pixels(res); got > 0 && got != fit.target() {
-					env.AddHint(fmt.Sprintf("Figma rounded %s to %dpx, not %dpx; adjust --%s by the difference if you need an exact match.", res.NodeID, got, fit.target(), fit.flag()))
+					env.AddHint(fmt.Sprintf("Figma returned %s at %dpx, not the requested %dpx.", res.NodeID, got, fit.target()))
 				}
 			}
 		}

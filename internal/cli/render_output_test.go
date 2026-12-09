@@ -31,8 +31,10 @@ func TestParseNodeFlagsSplitsCommas(t *testing.T) {
 			t.Fatalf("%q = %q, want %q", tc.in, got, tc.want)
 		}
 	}
-	if _, err := parseNodeFlags([]string{"2:2,nope"}, ref.Ref{}); figctl.From(err).Code != figctl.CodeUsage {
-		t.Fatalf("invalid part: %v", err)
+	for _, bad := range []string{"2:2,nope", "", " , "} {
+		if _, err := parseNodeFlags([]string{bad}, ref.Ref{NodeID: "2:2"}); figctl.From(err).Code != figctl.CodeUsage {
+			t.Fatalf("%q: %v", bad, err)
+		}
 	}
 }
 

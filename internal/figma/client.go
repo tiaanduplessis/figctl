@@ -232,6 +232,9 @@ func (c *Client) do(ctx context.Context, req request, out any) error {
 	for attempt := 1; ; attempt++ {
 		if c.limiter != nil {
 			if err := c.limiter.Wait(ctx, tier); err != nil {
+				if isContextErr(err) {
+					return networkErr(err)
+				}
 				return err
 			}
 		}
