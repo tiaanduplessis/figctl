@@ -2,7 +2,12 @@
 
 package ratelimit
 
-import "os"
+import (
+	"errors"
+	"os"
+)
+
+var errUnsupported = errors.New("file locks are not supported on this platform")
 
 // tryLock reports that locks are unavailable, so the limiter steps aside.
 func tryLock(*os.File) (bool, error) { return false, errUnsupported }

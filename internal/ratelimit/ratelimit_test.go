@@ -140,7 +140,7 @@ func strictServer(t *testing.T) (*figmatest.Server, func() (ok, limited int, arr
 
 // renderInParallel runs workers clients at once, each with its own limiter
 // built by newLimiter (nil for none), as separate figctl processes would.
-func renderInParallel(t *testing.T, s *figmatest.Server, workers, each int, newLimiter func() figma.Limiter) []error {
+func renderInParallel(s *figmatest.Server, workers, each int, newLimiter func() figma.Limiter) []error {
 	var wg sync.WaitGroup
 	errs := make([]error, workers*each)
 	for w := range workers {
@@ -166,7 +166,7 @@ func TestSharedLimiterQueuesParallelClients(t *testing.T) {
 
 	// Without a limiter, parallel clients trip the rate limit.
 	s, stats := strictServer(t)
-	renderInParallel(t, s, workers, each, nil)
+	renderInParallel(s, workers, each, nil)
 	if _, limited, _ := stats(); limited == 0 {
 		t.Fatal("control: parallel clients without a limiter should have been rate limited")
 	}
@@ -176,7 +176,7 @@ func TestSharedLimiterQueuesParallelClients(t *testing.T) {
 	// process would.
 	s, stats = strictServer(t)
 	dir := t.TempDir()
-	errs := renderInParallel(t, s, workers, each, func() figma.Limiter {
+	errs := renderInParallel(s, workers, each, func() figma.Limiter {
 		return ratelimit.New(ratelimit.Options{Dir: dir, Rates: map[figma.Tier]ratelimit.Rate{figma.Tier1: {Interval: testInterval, Burst: 1}}})
 	})
 	for _, err := range errs {

@@ -12,7 +12,6 @@ package ratelimit
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -231,8 +230,6 @@ func acquire(f *os.File) error {
 		time.Sleep(lockPoll)
 	}
 }
-
-var errUnsupported = errors.New("file locks are not supported on this platform")
 
 func sleep(ctx context.Context, d time.Duration) error {
 	timer := time.NewTimer(d)
