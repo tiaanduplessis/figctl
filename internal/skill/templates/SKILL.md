@@ -59,11 +59,9 @@ into separate calls in the current checkout; do not bypass the checker.
    figctl file tree "<url>" -o md
    figctl file find "<url>" --name "Login*"
    ```
-   When Figma will not return a large file whole, a search without `--node`
-   or `--page` reaches only the top level of pages not searched before. It
-   exits 6 with `truncated: true` and lists those pages in `hints`; an empty
-   `data` there is not "no match". Search the likely pages with
-   `--page <page id>`. Each page is one request, cached for later searches.
+   On a file too large to fetch whole, a search without `--node` or `--page`
+   exits 6 and lists unsearched pages in `hints`; empty `data` is not "no
+   match". Search likely pages with `--page <page id>` (one cached request).
 2. Get a compact layout, styles, tokens, components, measurements, and 1x
    screenshot from the agreed frame. Use the full preset when assets or
    designer discussion are needed.
