@@ -89,7 +89,9 @@ into separate calls in the current checkout; do not bypass the checker.
    ```
 
 To render separately, use `figctl render "<url>" --scale 1 --out ./design`
-and take the PNG path from its manifest. `render` defaults to 2x for PNGs.
+and take the PNG path from its manifest (2x PNG by default). With one node,
+`--out x.png` writes exactly `x.png`; `--width 390` (or `--height`) picks the
+scale that matches a capture's pixel size instead of guessing one.
 `diff` accepts equal-sized PNGs up to 16 million pixels each; it never resizes
 inputs. The example accepts 1% mismatched pixels; the default accepts none.
 The mismatch ratio measures pixel differences, not overall design quality.
@@ -153,8 +155,9 @@ optional endpoints and uncached assets. Large files can fall back to per-node
 requests. Inspect `hints` rather than assuming every repeated call is free.
 
 - Start shallow (`file tree` defaults to depth 2), then narrow the subtree.
-- Batch node ids with repeated `--node` where supported instead of calling once
-  per node. `--depth` controls inspection detail.
+- Batch node ids in one command (`--node a,b,c`); `--depth` sets inspection detail.
+- Run commands one at a time: parallel processes queue for the shared rate
+  limit, so `&` adds no speed.
 - Avoid `--refresh` and `--no-cache` unless fresh data is needed.
 - `figctl cache status` returns file summaries. Individual entries need
   `--details --file KEY`; `--limit` and `--cursor` bound those entries.

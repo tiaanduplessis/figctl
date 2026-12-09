@@ -188,13 +188,9 @@ func init() {
 		if err != nil {
 			return err
 		}
-		ids, err := parseNodeFlags(nonEmpty(node), r)
+		nodeID, err := parseSingleNode(node, r)
 		if err != nil {
 			return err
-		}
-		nodeID := ""
-		if len(ids) > 0 {
-			nodeID = ids[0]
 		}
 		rctx, cancel := session.Context()
 		defer cancel()

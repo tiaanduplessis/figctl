@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -14,11 +15,35 @@ import (
 	"github.com/tiaanduplessis/figctl/internal/figctl"
 	"github.com/tiaanduplessis/figctl/internal/figma"
 	"github.com/tiaanduplessis/figctl/internal/output"
+	"github.com/tiaanduplessis/figctl/internal/ratelimit"
 	"github.com/tiaanduplessis/figctl/internal/ref"
 )
 
 // errTooLarge marks a file whose whole document exceeds --max-file-mb.
 var errTooLarge = errors.New("file document exceeds --max-file-mb")
+
+// queuedErr is a local rate limit queue rejection of the speculative
+// whole-document fetch. It matches errTooLarge, so callers that can use
+// targeted requests fall back; callers that need the whole document report
+// the RATE_LIMITED error it wraps, through wholeFileErr.
+type queuedErr struct{ err error }
+
+func (e queuedErr) Error() string   { return e.err.Error() }
+func (e queuedErr) Unwrap() []error { return []error{errTooLarge, e.err} }
+
+// wholeFileErr maps a failure to fetch the whole document for a command that
+// cannot fall back: a queue rejection stays RATE_LIMITED, and only a real
+// size refusal becomes the --max-file-mb usage error.
+func wholeFileErr(err error, key string, maxFileMB int, hint string) error {
+	var queued queuedErr
+	if errors.As(err, &queued) {
+		return queued.err
+	}
+	if errors.Is(err, errTooLarge) {
+		return figctl.Newf(figctl.CodeUsage, "file %s is larger than --max-file-mb (%d MB)", key, maxFileMB).WithHint("%s", hint)
+	}
+	return err
+}
 
 // Session bundles the resolved profile, the API client, and the cache for
 // one command. It implements the whole-file strategy: the full document is
@@ -58,15 +83,6 @@ func (c *Context) Session() (*Session, error) {
 		return nil, err
 	}
 	c.SetProfile(active)
-	client := c.newClient(active.Token, active.Profile.BaseURL, func() []string {
-		var names []string
-		for _, name := range cfg.Names() {
-			if name != active.Name {
-				names = append(names, name)
-			}
-		}
-		return names
-	})
 	root, err := cache.Dir()
 	if err != nil {
 		return nil, err
@@ -81,6 +97,18 @@ func (c *Context) Session() (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Parallel figctl processes for one profile share its rate limit, so
+	// they queue through a state file next to its cache.
+	limiter := ratelimit.New(ratelimit.Options{Dir: filepath.Join(root, active.Name), Debugf: c.Log.Debugf})
+	client := c.newClient(active.Token, active.Profile.BaseURL, limiter, func() []string {
+		var names []string
+		for _, name := range cfg.Names() {
+			if name != active.Name {
+				names = append(names, name)
+			}
+		}
+		return names
+	})
 	return &Session{
 		ctx:     c,
 		Config:  cfg,
@@ -94,7 +122,7 @@ func (c *Context) Session() (*Session, error) {
 
 // newClient builds a Figma client honoring --timeout, --verbose, the
 // profile base URL, and FIGMA_API_BASE_URL.
-func (c *Context) newClient(token, baseURL string, profileNames func() []string) *figma.Client {
+func (c *Context) newClient(token, baseURL string, limiter figma.Limiter, profileNames func() []string) *figma.Client {
 	if env := os.Getenv(figma.BaseURLEnv); env != "" {
 		baseURL = env
 	}
@@ -109,6 +137,7 @@ func (c *Context) newClient(token, baseURL string, profileNames func() []string)
 		Timeout:      c.Flags.Timeout,
 		Logger:       logger,
 		ProfileNames: profileNames,
+		Limiter:      limiter,
 	})
 }
 
@@ -412,6 +441,11 @@ func (s *Session) FileRaw(ctx context.Context, key string) (json.RawMessage, err
 				s.ctx.Log.Warnf("fetching the whole document of %s failed (%v); using targeted requests instead", key, figctl.From(err).Message)
 				st.tooLarge = true
 				return nil, errTooLarge
+			case figctl.From(err).Code == figctl.CodeRateLimited && figctl.From(err).HTTPStatus == 0:
+				// The local queue was longer than the speculative budget, and
+				// nothing was sent. The targeted requests get the rest of it.
+				s.ctx.Log.Warnf("other figctl processes are using the rate limit; using targeted requests for %s instead of the whole document", key)
+				return nil, queuedErr{err}
 			}
 			return nil, err
 		}
@@ -604,16 +638,53 @@ func joinIDs(ids []string) string {
 func parseNodeFlags(values []string, r ref.Ref) ([]string, error) {
 	var ids []string
 	for _, v := range values {
-		id, err := parseNodeArg(v)
-		if err != nil {
-			return nil, err
+		parts := splitNodeList(v)
+		if len(parts) == 0 {
+			return nil, figctl.Newf(figctl.CodeUsage, "invalid node id %q", v).
+				WithHint("Pass a node id like 1:2 or 1-2, or a Figma URL containing node-id=1-2.")
 		}
-		ids = append(ids, id)
+		for _, part := range parts {
+			id, err := parseNodeArg(part)
+			if err != nil {
+				return nil, err
+			}
+			ids = append(ids, id)
+		}
 	}
 	if len(ids) == 0 && r.NodeID != "" {
 		ids = append(ids, r.NodeID)
 	}
 	return ids, nil
+}
+
+// splitNodeList splits a comma-separated list of node ids, so --node 1:2,3:4
+// equals --node 1:2 --node 3:4. Node ids never contain a comma (instance ids
+// use ;), and a URL is kept whole because its query may.
+func splitNodeList(v string) []string {
+	if strings.Contains(v, "/") {
+		return []string{v}
+	}
+	var parts []string
+	for _, part := range strings.Split(v, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			parts = append(parts, part)
+		}
+	}
+	return parts
+}
+
+// parseSingleNode parses a single-valued --node flag, rejecting a list so a
+// command never silently uses only the first id.
+func parseSingleNode(value string, r ref.Ref) (string, error) {
+	ids, err := parseNodeFlags(nonEmpty(value), r)
+	if err != nil || len(ids) == 0 {
+		return "", err
+	}
+	if len(ids) > 1 {
+		return "", figctl.Newf(figctl.CodeUsage, "--node takes one node here, got %d", len(ids)).
+			WithHint("Pass one node id, or run the command once per node.")
+	}
+	return ids[0], nil
 }
 
 func parseNodeArg(v string) (string, error) {

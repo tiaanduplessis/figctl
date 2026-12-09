@@ -167,7 +167,7 @@ type discoverFlags struct {
 }
 
 func addDiscoverFlags(cmd *cobra.Command, d *discoverFlags) {
-	cmd.Flags().StringArrayVar(&d.nodes, "node", nil, "node id (1:2, 1-2, or a URL with node-id) to search under; repeatable")
+	cmd.Flags().StringArrayVar(&d.nodes, "node", nil, "node id (1:2, 1-2, or a URL with node-id) to search under; repeatable or comma-separated")
 	cmd.Flags().StringArrayVar(&d.iconPatterns, "icon-pattern", nil, "name glob that marks an icon (default icon/*, Icon*, icons/*); repeatable")
 	cmd.Flags().BoolVar(&d.includeHidden, "include-hidden", false, "include hidden nodes")
 }

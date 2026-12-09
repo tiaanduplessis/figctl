@@ -12,6 +12,27 @@ breaking change.
 
 ## [Unreleased]
 
+### Added
+
+- `render --width` and `--height` compute the scale from the node's rendered
+  size, so the image comes out at a given pixel width or height.
+- Parallel figctl processes for one profile now queue for Figma's per-tier
+  rate limits through a lock file in the cache directory, instead of all
+  receiving 429. A 429 holds the tier for every process until its
+  `Retry-After`.
+
+### Changed
+
+- `render --out login.png` writes exactly `login.png` when one node is
+  rendered, instead of creating a `login.png/` directory. Several nodes with a
+  file name, or an extension that disagrees with `--format`, is a `USAGE`
+  error. An existing directory keeps directory behaviour.
+- `--node` accepts comma-separated ids (`--node 1:2,3:4`) on every command
+  that takes several nodes. Single-node commands reject a list.
+- A `Retry-After` longer than a minute is reported as `RATE_LIMITED` at once,
+  with its real value in `retryAfterSeconds`, instead of being capped at 60
+  seconds and retried.
+
 ## [0.2.0] - 2026-10-27
 
 ### Added

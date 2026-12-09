@@ -161,7 +161,7 @@ Flags:
 | `--icon-pattern` | `string (repeatable)` | - | name glob that marks an icon (default icon/*, Icon*, icons/*); repeatable |
 | `--icons-only` | `bool` | `false` | export icons only |
 | `--include-hidden` | `bool` | `false` | include hidden nodes |
-| `--node` | `string (repeatable)` | - | node id (1:2, 1-2, or a URL with node-id) to search under; repeatable |
+| `--node` | `string (repeatable)` | - | node id (1:2, 1-2, or a URL with node-id) to search under; repeatable or comma-separated |
 | `--out` | `string` | - | output directory (default ./.figctl/<fileKey>/assets) |
 | `--scale` | `float` | `0` | icon scale (default 1 for svg, 2 for png) |
 | `--svg-current-color` | `bool` | `false` | svg: replace a single-color icon's fill and stroke with currentColor |
@@ -196,7 +196,7 @@ Flags:
 | --- | --- | --- | --- |
 | `--icon-pattern` | `string (repeatable)` | - | name glob that marks an icon (default icon/*, Icon*, icons/*); repeatable |
 | `--include-hidden` | `bool` | `false` | include hidden nodes |
-| `--node` | `string (repeatable)` | - | node id (1:2, 1-2, or a URL with node-id) to search under; repeatable |
+| `--node` | `string (repeatable)` | - | node id (1:2, 1-2, or a URL with node-id) to search under; repeatable or comma-separated |
 
 Plus the [global flags](#global-flags).
 
@@ -759,7 +759,7 @@ Flags:
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--node` | `string (repeatable)` | - | node id to filter by; repeatable |
+| `--node` | `string (repeatable)` | - | node id to filter by; repeatable or comma-separated |
 
 Plus the [global flags](#global-flags).
 
@@ -950,7 +950,7 @@ Flags:
 | --- | --- | --- | --- |
 | `--depth` | `int` | `0` | levels of children to include (0 for all) |
 | `--geometry` | `string` | - | set to paths to include vector geometry |
-| `--node` | `string (repeatable)` | - | node id (1:2, 1-2, or a URL with node-id); repeatable |
+| `--node` | `string (repeatable)` | - | node id (1:2, 1-2, or a URL with node-id); repeatable or comma-separated |
 | `--plugin-data` | `string` | - | plugin ids (comma separated, or shared) whose data to include |
 
 Plus the [global flags](#global-flags).
@@ -1207,7 +1207,7 @@ Flags:
 | `--no-comments` | `bool` | `false` | skip comments and dev resources |
 | `--no-css` | `bool` | `false` | omit the CSS declaration map from the inspected nodes |
 | `--no-screenshot` | `bool` | `false` | skip the PNG render |
-| `--node` | `string (repeatable)` | - | node id (1:2, 1-2, or a URL with node-id); repeatable |
+| `--node` | `string (repeatable)` | - | node id (1:2, 1-2, or a URL with node-id); repeatable or comma-separated |
 | `--out` | `string` | - | directory for the screenshot and assets (default ./.figctl/<fileKey>/context) |
 | `--preset` | `string` | `full` | bundle preset: full, or implement (depth 2, max 120 nodes, 1x screenshot, no assets or comments) |
 | `--screenshot-scale` | `float` | `2` | screenshot render scale between 0.01 and 4 |
@@ -1254,7 +1254,7 @@ Flags:
 | `--include-hidden` | `bool` | `false` | include hidden nodes |
 | `--interactions` | `bool` | `false` | include prototype interactions |
 | `--max-nodes` | `int` | `500` | stop after this many nodes and report truncation |
-| `--node` | `string (repeatable)` | - | node id (1:2, 1-2, or a URL with node-id); repeatable |
+| `--node` | `string (repeatable)` | - | node id (1:2, 1-2, or a URL with node-id); repeatable or comma-separated |
 | `--web` | `bool` | `false` | add the var(--name) form to tokens with WEB code syntax |
 
 Plus the [global flags](#global-flags).
@@ -1445,10 +1445,19 @@ A node-id in the ref URL is used when no --node is given. Nodes Figma cannot
 render (hidden, empty) are reported per node; the good files are kept and
 the command exits 6 (PARTIAL).
 
+--out is a directory, unless it ends in the format's extension (.png, .jpg,
+.svg, .pdf) and one node is rendered: then that exact file is written.
+
+--width or --height sets the scale from the node's rendered size, so the
+image comes out that many pixels wide or tall. Each node then gets its own
+scale and its own images request; data.items[].pixelWidth reports the size
+Figma returned.
+
 Examples:
 
 ```sh
 figctl render KEY --node 2:2
+figctl render KEY --node 2:2 --width 390 --out ./login.png
 figctl render "https://www.figma.com/design/KEY/App?node-id=2-2" --scale 1 --out ./design
 figctl render KEY --node 2:9 -f svg --svg-outline-text --name-by id
 ```
@@ -1459,15 +1468,17 @@ Flags:
 | --- | --- | --- | --- |
 | `--absolute-bounds` | `bool` | `false` | use the full node dimensions regardless of cropping |
 | `--concurrency` | `int` | `8` | maximum simultaneous downloads |
+| `--height` | `int` | `0` | render at this pixel height, computing the scale from the node's size |
 | `--name-by` | `string` | `name` | file naming: name (slug of the node name) or id |
 | `--no-contents-only` | `bool` | `false` | include overlapping content from other nodes |
 | `--no-svg-simplify-stroke` | `bool` | `false` | svg: keep strokes as strokes instead of simplifying them |
-| `--node` | `string (repeatable)` | - | node id (1:2, 1-2, or a URL with node-id); repeatable |
-| `--out` | `string` | - | output directory (default ./.figctl/<fileKey>/renders) |
+| `--node` | `string (repeatable)` | - | node id (1:2, 1-2, or a URL with node-id); repeatable or comma-separated |
+| `--out` | `string` | - | output directory, or a file path ending in the format's extension for one node (default ./.figctl/<fileKey>/renders) |
 | `--scale` | `float` | `0` | render scale between 0.01 and 4 (default 2 for png and jpg, 1 for svg and pdf) |
 | `--svg-include-id` | `bool` | `false` | svg: include id attributes for every element |
 | `--svg-include-node-id` | `bool` | `false` | svg: include data-node-id attributes |
 | `--svg-outline-text` | `bool` | `false` | svg: render text as outlines |
+| `--width` | `int` | `0` | render at this pixel width, computing the scale from the node's size |
 | `-f`, `--format` | `string` | `png` | png, jpg, svg, or pdf |
 
 Plus the [global flags](#global-flags).
@@ -1918,7 +1929,7 @@ Flags:
 | --- | --- | --- | --- |
 | `--include-hidden` | `bool` | `false` | walk nodes the designer turned off |
 | `--min-usages` | `int` | `0` | drop variables bound fewer times than this |
-| `--node` | `string (repeatable)` | - | limit the walk to these nodes; repeatable |
+| `--node` | `string (repeatable)` | - | limit the walk to these nodes; repeatable or comma-separated |
 | `--samples` | `int` | `3` | node ids kept per observed value |
 
 Plus the [global flags](#global-flags).

@@ -48,7 +48,7 @@ var devresourcesListCmd = &cobra.Command{
 
 func init() {
 	var nodes []string
-	devresourcesListCmd.Flags().StringArrayVar(&nodes, "node", nil, "node id to filter by; repeatable")
+	devresourcesListCmd.Flags().StringArrayVar(&nodes, "node", nil, "node id to filter by; repeatable or comma-separated")
 	devresourcesListCmd.RunE = run(func(ctx *Context, _ *cobra.Command, args []string) error {
 		session, err := ctx.Session()
 		if err != nil {

@@ -161,7 +161,16 @@ figctl diff --manifest render.json implementation.png --out diff.png \
 ```
 
 Reuse the screenshot from `node context --screenshot-scale 1` if already
-available; render separately only when another capture is needed. Replace
+available; render separately only when another capture is needed. When the
+implementation capture has a known pixel width (a browser screenshot at a
+device pixel ratio), render to that width so the sizes match:
+
+```sh
+figctl render "<url>" --width 780 --out ./design/login.png --json > render.json
+```
+
+`--out` ending in `.png` writes that one file; with several nodes, pass a
+directory instead. Replace
 `design.png` with that screenshot path or the PNG path from the render manifest.
 `--manifest` accepts the JSON envelope from either `render` or `node context`,
 selects the exact successful PNG path, and retains reference provenance in the

@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/raf555/pixelmatch"
+	pixelmatch "github.com/raf555/pixelmatch/v7"
 
 	"github.com/tiaanduplessis/figctl/internal/figctl"
 )

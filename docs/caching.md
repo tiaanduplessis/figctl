@@ -106,11 +106,28 @@ figctl cache clear --profile acme --file KEY --yes    # one file
 `cache clear` asks for confirmation on a terminal and requires `--yes`
 otherwise, so an agent cannot delete a cache by accident.
 
+## Parallel processes queue
+
+Every figctl process for one profile shares that profile's budget through
+`ratelimit.json` and a lock file in its cache directory. Each tier is a token
+bucket sized to the smallest paid plan's per-minute limit (Tier 1: 10, Tier 2:
+25, Tier 3: 50): a burst up to that size goes out at once, and further requests
+wait for a slot instead of all reaching Figma and receiving 429. A request that
+would wait more than a minute, or past `--timeout`, fails at once with
+`RATE_LIMITED` and reserves nothing. Starting renders in parallel is therefore
+never faster than one command with several `--node` ids.
+
+Where the cache directory is not writable or the platform has no file lock,
+requests go out unthrottled. `--verbose` traces each queued wait.
+
 ## When a rate limit is hit anyway
 
 A 429 or a 5xx is retried up to three times. `Retry-After` is honoured when the
 response carries one, otherwise the wait is exponential backoff with jitter,
-capped at 8 seconds, and the whole chain is bounded by `--timeout`.
+capped at 8 seconds, and the whole chain is bounded by `--timeout`. A 429 also
+holds that tier for every process sharing the profile until its `Retry-After`.
+A `Retry-After` over a minute, such as a monthly view-seat quota, is reported
+at once rather than slept through.
 
 If the retries do not clear it, the error envelope carries the wait and the
 next thing to try:

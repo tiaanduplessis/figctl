@@ -60,7 +60,7 @@ prints the plan without any image request.
 | `--icon-pattern stringArray` |  | name glob that marks an icon (default icon/*, Icon*, icons/*); repeatable |
 | `--icons-only` |  | export icons only |
 | `--include-hidden` |  | include hidden nodes |
-| `--node stringArray` |  | node id (1:2, 1-2, or a URL with node-id) to search under; repeatable |
+| `--node stringArray` |  | node id (1:2, 1-2, or a URL with node-id) to search under; repeatable or comma-separated |
 | `--out string` |  | output directory (default ./.figctl/<fileKey>/assets) |
 | `--scale float64` |  | icon scale (default 1 for svg, 2 for png) |
 | `--svg-current-color` |  | svg: replace a single-color icon's fill and stroke with currentColor |
@@ -90,7 +90,7 @@ Nothing is rendered or downloaded.
 | --- | --- | --- |
 | `--icon-pattern stringArray` |  | name glob that marks an icon (default icon/*, Icon*, icons/*); repeatable |
 | `--include-hidden` |  | include hidden nodes |
-| `--node stringArray` |  | node id (1:2, 1-2, or a URL with node-id) to search under; repeatable |
+| `--node stringArray` |  | node id (1:2, 1-2, or a URL with node-id) to search under; repeatable or comma-separated |
 
 Example:
 
@@ -360,7 +360,7 @@ figctl devresources list <ref> [flags]
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `--node stringArray` |  | node id to filter by; repeatable |
+| `--node stringArray` |  | node id to filter by; repeatable or comma-separated |
 
 Example:
 
@@ -506,7 +506,7 @@ passed to the API; --fields keeps only the named top level keys.
 | --- | --- | --- |
 | `--depth int` |  | levels of children to include (0 for all) |
 | `--geometry string` |  | set to paths to include vector geometry |
-| `--node stringArray` |  | node id (1:2, 1-2, or a URL with node-id); repeatable |
+| `--node stringArray` |  | node id (1:2, 1-2, or a URL with node-id); repeatable or comma-separated |
 | `--plugin-data string` |  | plugin ids (comma separated, or shared) whose data to include |
 
 Example:
@@ -695,7 +695,7 @@ is given.
 | `--no-comments` |  | skip comments and dev resources |
 | `--no-css` |  | omit the CSS declaration map from the inspected nodes |
 | `--no-screenshot` |  | skip the PNG render |
-| `--node stringArray` |  | node id (1:2, 1-2, or a URL with node-id); repeatable |
+| `--node stringArray` |  | node id (1:2, 1-2, or a URL with node-id); repeatable or comma-separated |
 | `--out string` |  | directory for the screenshot and assets (default ./.figctl/<fileKey>/context) |
 | `--preset string` | `full` | bundle preset: full, or implement (depth 2, max 120 nodes, 1x screenshot, no assets or comments) |
 | `--screenshot-scale float64` | `2` | screenshot render scale between 0.01 and 4 |
@@ -735,7 +735,7 @@ hint. A node-id in the ref URL is used when no --node is given.
 | `--include-hidden` |  | include hidden nodes |
 | `--interactions` |  | include prototype interactions |
 | `--max-nodes int` | `500` | stop after this many nodes and report truncation |
-| `--node stringArray` |  | node id (1:2, 1-2, or a URL with node-id); repeatable |
+| `--node stringArray` |  | node id (1:2, 1-2, or a URL with node-id); repeatable or comma-separated |
 | `--web` |  | add the var(--name) form to tokens with WEB code syntax |
 
 Example:
@@ -874,19 +874,29 @@ A node-id in the ref URL is used when no --node is given. Nodes Figma cannot
 render (hidden, empty) are reported per node; the good files are kept and
 the command exits 6 (PARTIAL).
 
+--out is a directory, unless it ends in the format's extension (.png, .jpg,
+.svg, .pdf) and one node is rendered: then that exact file is written.
+
+--width or --height sets the scale from the node's rendered size, so the
+image comes out that many pixels wide or tall. Each node then gets its own
+scale and its own images request; data.items[].pixelWidth reports the size
+Figma returned.
+
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--absolute-bounds` |  | use the full node dimensions regardless of cropping |
 | `--concurrency int` | `8` | maximum simultaneous downloads |
+| `--height int` |  | render at this pixel height, computing the scale from the node's size |
 | `--name-by string` | `name` | file naming: name (slug of the node name) or id |
 | `--no-contents-only` |  | include overlapping content from other nodes |
 | `--no-svg-simplify-stroke` |  | svg: keep strokes as strokes instead of simplifying them |
-| `--node stringArray` |  | node id (1:2, 1-2, or a URL with node-id); repeatable |
-| `--out string` |  | output directory (default ./.figctl/<fileKey>/renders) |
+| `--node stringArray` |  | node id (1:2, 1-2, or a URL with node-id); repeatable or comma-separated |
+| `--out string` |  | output directory, or a file path ending in the format's extension for one node (default ./.figctl/<fileKey>/renders) |
 | `--scale float64` |  | render scale between 0.01 and 4 (default 2 for png and jpg, 1 for svg and pdf) |
 | `--svg-include-id` |  | svg: include id attributes for every element |
 | `--svg-include-node-id` |  | svg: include data-node-id attributes |
 | `--svg-outline-text` |  | svg: render text as outlines |
+| `--width int` |  | render at this pixel width, computing the scale from the node's size |
 | `-f, --format string` | `png` | png, jpg, svg, or pdf |
 
 Example:
@@ -1201,7 +1211,7 @@ real names, collections, and every mode.
 | --- | --- | --- |
 | `--include-hidden` |  | walk nodes the designer turned off |
 | `--min-usages int` |  | drop variables bound fewer times than this |
-| `--node stringArray` |  | limit the walk to these nodes; repeatable |
+| `--node stringArray` |  | limit the walk to these nodes; repeatable or comma-separated |
 | `--samples int` | `3` | node ids kept per observed value |
 
 Example:
