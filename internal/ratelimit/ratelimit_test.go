@@ -141,6 +141,42 @@ func TestQueuedCallerHonoursAHoldPublishedWhileItSleeps(t *testing.T) {
 	}
 }
 
+// A caller that wakes after a hold has ended must still give up the slot the
+// hold covered, or it sends alongside the first caller after the hold.
+func TestLateWakerRequeuesBehindTheHold(t *testing.T) {
+	clock := &fakeClock{now: time.Unix(1_700_000_000, 0)}
+	dir := t.TempDir()
+	rates := map[figma.Tier]ratelimit.Rate{figma.Tier1: {Interval: time.Second, Burst: 1}}
+	other := ratelimit.New(ratelimit.Options{Dir: dir, Rates: rates, Now: clock.Now, Sleep: clock.Sleep})
+	ctx := context.Background()
+	published := false
+	late := ratelimit.New(ratelimit.Options{Dir: dir, Rates: rates, Now: clock.Now, Sleep: func(ctx context.Context, d time.Duration) error {
+		if !published {
+			// While this caller sleeps toward its +1s slot, a 429 holds the
+			// tier until +4s and another caller takes the +4s slot.
+			published = true
+			other.Backoff(figma.Tier1, 4*time.Second)
+			if err := other.Wait(ctx, figma.Tier1); err != nil {
+				return err
+			}
+		}
+		return clock.Sleep(ctx, d)
+	}})
+	if err := late.Wait(ctx, figma.Tier1); err != nil { // takes the burst
+		t.Fatal(err)
+	}
+	if err := late.Wait(ctx, figma.Tier1); err != nil { // slot +1s, wakes at +5s
+		t.Fatal(err)
+	}
+	clock.sleeps = nil
+	if err := other.Wait(ctx, figma.Tier1); err != nil {
+		t.Fatal(err)
+	}
+	if want := []time.Duration{time.Second}; !slices.Equal(clock.sleeps, want) {
+		t.Fatalf("next caller sleeps = %v, want %v: the late waker must have taken a fresh slot", clock.sleeps, want)
+	}
+}
+
 func TestUnwritableDirStepsAside(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "not-a-dir")
 	if err := os.WriteFile(file, nil, 0o600); err != nil {

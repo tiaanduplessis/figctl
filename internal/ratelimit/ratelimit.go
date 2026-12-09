@@ -119,15 +119,20 @@ func (l *Limiter) Wait(ctx context.Context, tier figma.Tier) error {
 			return err
 		}
 		var wait time.Duration
+		var slot time.Time
 		granted := false
 		err := l.update(ctx, func(st state, now time.Time) bool {
+			if ctx.Err() != nil {
+				return false
+			}
 			tat := st.get(tier)
 			if tat.Before(now) {
 				tat = now
 			}
 			next := tat.Add(rate.Interval)
 			wait = max(next.Add(-time.Duration(rate.Burst)*rate.Interval).Sub(now), 0)
-			if wait > 0 && now.Add(wait).After(giveUp) {
+			slot = now.Add(wait)
+			if slot.After(giveUp) {
 				return false
 			}
 			st.set(tier, next)
@@ -149,10 +154,11 @@ func (l *Limiter) Wait(ctx context.Context, tier figma.Tier) error {
 		if err := l.opts.Sleep(ctx, wait); err != nil {
 			return err
 		}
-		// A hold published while this caller slept voids its slot.
+		// A hold published while this caller slept that covers its slot voids
+		// it: the caller queues again behind the hold.
 		held := false
-		err = l.update(ctx, func(st state, now time.Time) bool {
-			held = st.held(tier).After(now)
+		err = l.update(ctx, func(st state, _ time.Time) bool {
+			held = st.held(tier).After(slot)
 			return false
 		})
 		switch {
