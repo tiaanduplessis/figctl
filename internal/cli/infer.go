@@ -173,7 +173,7 @@ func inferRoots(rctx context.Context, session *Session, r ref.Ref, nodes []strin
 			}
 		}
 		if len(roots) == 0 {
-			return nil, nil, nodeNotFound(strings.Join(ids, ", "), r.FileKey)
+			return nil, nil, session.nodeNotFound(strings.Join(ids, ", "), r.FileKey)
 		}
 		session.Touch(r.FileKey)
 		return roots, nil, nil

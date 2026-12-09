@@ -508,7 +508,7 @@ func init() {
 			roots = append(roots, entry.Document)
 		}
 		if len(roots) == 0 {
-			return nodeNotFound(strings.Join(missing, ", "), r.FileKey)
+			return session.nodeNotFound(strings.Join(missing, ", "), r.FileKey)
 		}
 		resolver, hints, err := session.Resolver(rctx, r.FileKey, file, roots...)
 		if err != nil {

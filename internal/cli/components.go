@@ -373,7 +373,7 @@ func init() {
 		}
 		entry := nodes.Nodes[nodeID]
 		if entry == nil || entry.Document == nil {
-			return nodeNotFound(nodeID, fileKey)
+			return session.nodeNotFound(nodeID, fileKey)
 		}
 		n := entry.Document
 		if n.Type != "COMPONENT" && n.Type != "COMPONENT_SET" {

@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -70,6 +72,106 @@ func searchNodes(sc *docScope, filter nodeFilter) findHits {
 	return hits
 }
 
+// findResult is what a search covered. gaps are the pages that were only
+// searched to their top level nodes because the whole document was
+// unavailable and the page subtree was not fetched.
+type findResult struct {
+	hits      findHits
+	pages     int
+	gaps      []*figma.Node
+	scopeHint string
+}
+
+// findNodes searches the whole document, or the subtree of nodeID or page.
+// When the whole document is unavailable and no node is given, it searches
+// page by page instead; see findByPage.
+func findNodes(ctx context.Context, s *Session, key, nodeID, page string, filter nodeFilter) (*findResult, error) {
+	if nodeID == "" {
+		_, err := s.File(ctx, key)
+		if errors.Is(err, errTooLarge) {
+			return findByPage(ctx, s, key, page, filter)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	sc, err := s.loadScope(ctx, key, nodeID, page, 0)
+	if err != nil {
+		return nil, err
+	}
+	res := &findResult{hits: searchNodes(sc, filter)}
+	if sc.partial {
+		res.scopeHint = sc.hint
+	}
+	return res, nil
+}
+
+// findByPage searches a file whose whole document is unavailable. Figma has
+// no search endpoint, and one page of a large file can take tens of seconds
+// and well over 100 MB to fetch, so fetching every page per search would
+// outlast the timeout and the Tier 1 rate limit. Instead --page fetches
+// that page's subtree (one cached request, shared with --node <page id>),
+// and a search of every page uses the subtrees already cached and the top
+// level nodes of the rest, reporting those pages as gaps.
+func findByPage(ctx context.Context, s *Session, key, page string, filter nodeFilter) (*findResult, error) {
+	overview, err := s.Overview(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	sc, err := scopeFromDocument(overview.Document, nil, nil, key, "", page)
+	if err != nil {
+		return nil, err
+	}
+	res := &findResult{hits: findHits{}, scopeHint: s.wholeFileFallbackHint(key)}
+	if page != "" {
+		nodes, err := s.Nodes(ctx, key, []string{sc.root.ID}, figma.NodesOptions{})
+		if err != nil {
+			return nil, err
+		}
+		entry := nodes.Nodes[sc.root.ID]
+		if entry == nil || entry.Document == nil {
+			return nil, s.nodeNotFound(sc.root.ID, key)
+		}
+		res.pages = 1
+		res.hits = searchNodes(&docScope{root: entry.Document}, filter)
+		res.scopeHint += " Page " + sc.root.ID + " was fetched and searched in full."
+		return res, nil
+	}
+	for _, canvas := range sc.root.Children {
+		res.pages++
+		root := canvas
+		if len(canvas.Children) > 0 {
+			cached, ok, err := s.cachedNodes(ctx, key, []string{canvas.ID}, figma.NodesOptions{})
+			if err != nil {
+				return nil, err
+			}
+			var entry *figma.NodeEntry
+			if ok {
+				entry = cached.Nodes[canvas.ID]
+			}
+			if entry != nil && entry.Document != nil {
+				root = entry.Document
+			} else {
+				res.gaps = append(res.gaps, canvas)
+			}
+		}
+		res.hits = append(res.hits, searchNodes(&docScope{root: root}, filter)...)
+	}
+	return res, nil
+}
+
+// gapHint names the pages a search did not reach below their top level
+// nodes and how to search them.
+func gapHint(key string, res *findResult) string {
+	names := make([]string, 0, len(res.gaps))
+	for _, canvas := range res.gaps {
+		names = append(names, canvas.ID+" \""+strings.Join(strings.Fields(canvas.Name), " ")+"\"")
+	}
+	return fmt.Sprintf("Partial search: %d of %d pages were searched only to their top level nodes: %s. "+
+		"Search one with figctl file find %s --page <page id>; each page is one request and is cached, so later searches of the whole file include it.",
+		len(res.gaps), res.pages, strings.Join(names, ", "), key)
+}
+
 var fileFindCmd = &cobra.Command{
 	Use:   "find <ref>",
 	Short: "Search nodes by name glob, type, or text content",
@@ -82,10 +184,17 @@ several are given a node must match all of them.
 list of node types. --text is a case-insensitive substring searched in the
 characters of TEXT nodes; matching text is echoed, cut at 120 characters.
 Results are paged 200 at a time. The document is fetched once per file
-version and cached, so searching is free after the first call.`,
+version and cached, so searching is free after the first call.
+
+When Figma refuses the whole document or the fetch times out, --page
+fetches that page's subtree and searches it in full. Without --page or
+--node, pages already fetched by an earlier --page or --node search are
+searched in full and the rest only to their top level nodes. The hints list
+those pages, truncated is true, and the command exits 6.`,
 	Example: `  figctl file find KEY --name "Login*"
   figctl file find KEY --type COMPONENT,COMPONENT_SET --page "Design System"
   figctl file find KEY --text "sign in"
+  figctl file find KEY --text "sign in" --page 1:2
   figctl file find KEY --name "icon/*" --type VECTOR --node 2:2`,
 	Args: cobra.MaximumNArgs(1),
 }
@@ -117,11 +226,11 @@ func init() {
 		}
 		rctx, cancel := session.Context()
 		defer cancel()
-		sc, err := session.loadScope(rctx, r.FileKey, nodeID, page, 0)
+		res, err := findNodes(rctx, session, r.FileKey, nodeID, page, filter)
 		if err != nil {
 			return err
 		}
-		hits := searchNodes(sc, filter)
+		hits := res.hits
 		pageHits, next, err := paginate(hits, ctx.Flags.Limit, ctx.Flags.Cursor)
 		if err != nil {
 			return err
@@ -132,13 +241,24 @@ func init() {
 			env.NextCursor = next
 			env.AddHint(fmt.Sprintf("%d nodes matched. Narrow the search with --node <id>, --page <name>, a more specific --name, or --type.", len(hits)))
 		}
-		if sc.partial {
-			env.AddHint(sc.hint)
+		if res.scopeHint != "" {
+			env.AddHint(res.scopeHint)
 		}
-		if len(hits) == 0 {
-			env.AddHint("No nodes matched. Globs are anchored: use --name \"*login*\" to match anywhere in a name.")
-		} else {
+		if len(res.gaps) > 0 {
+			env.Truncated = true
+			env.AddHint(gapHint(r.FileKey, res))
+		}
+		switch {
+		case len(hits) > 0:
 			env.AddHint("Next: figctl node context " + r.FileKey + " --node <id> for layout, styles, tokens, and a screenshot of a hit.")
+		case len(res.gaps) > 0:
+			env.AddHint("No nodes matched in the parts searched; the pages listed above were not searched in full and may still match.")
+		default:
+			env.AddHint("No nodes matched. Globs are anchored: use --name \"*login*\" to match anywhere in a name.")
+		}
+		if len(res.gaps) > 0 {
+			return ctx.PrintPartial(env, figctl.Newf(figctl.CodePartial, "%d of %d pages of %s were searched only to their top level nodes", len(res.gaps), res.pages, r.FileKey).
+				WithHint("%s", "Search those pages with --page <page id>; see the hints for the list."))
 		}
 		return ctx.Printer.Print(env)
 	})

@@ -47,6 +47,18 @@ breaking change.
   limit are warned about on stderr once per profile. Later runs keep a short
   `Plan limit:` entry in `hints` and leave stderr for real warnings.
 
+### Fixed
+
+- `file find` no longer reports an empty, complete result on a file Figma
+  will not return whole. `--page` now fetches and searches the whole page.
+  Without `--page` or `--node`, pages already fetched are searched in full
+  and the rest only to their top level nodes. Those pages are listed in
+  `hints`, `truncated` is true, and the command exits 6.
+- The large-file hint now gives the real reason the whole document was not
+  used: Figma refused it, the fetch failed or timed out, or the file is above
+  `--max-file-mb`. Node-not-found errors on such files suggest a
+  page-scoped search instead of a whole-file search.
+
 ## [0.2.0] - 2026-10-27
 
 ### Added

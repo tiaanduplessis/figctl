@@ -19,8 +19,15 @@ import (
 	"github.com/tiaanduplessis/figctl/internal/ref"
 )
 
-// errTooLarge marks a file whose whole document exceeds --max-file-mb.
-var errTooLarge = errors.New("file document exceeds --max-file-mb")
+// errTooLarge marks a file whose whole document is unavailable: Figma
+// refused it, the fetch failed or timed out, or it exceeds --max-file-mb.
+var errTooLarge = errors.New("whole file document unavailable")
+
+// Why a whole document was not used, as recorded in the cache state.
+const (
+	tooLargeRefused = "refused"
+	tooLargeSize    = "size"
+)
 
 // queuedErr is a local rate limit queue rejection of the speculative
 // whole-document fetch. It matches errTooLarge, so callers that can use
@@ -64,7 +71,11 @@ type fileState struct {
 	full            *figma.GetFileResponse
 	raw             json.RawMessage
 	tooLarge        bool
+	tooLargeReason  string
 	networkFallback bool
+	// fallbackErr is the error of a whole-document fetch that failed in
+	// this run, when that is why targeted requests are used.
+	fallbackErr string
 }
 
 // Session resolves the active profile, builds the client and cache, and
@@ -405,6 +416,7 @@ func (s *Session) FileRaw(ctx context.Context, key string) (json.RawMessage, err
 		}
 		if state.TooLarge || deferred {
 			st.tooLarge = true
+			st.tooLargeReason = state.TooLargeReason
 			return nil, errTooLarge
 		}
 	}
@@ -432,14 +444,16 @@ func (s *Session) FileRaw(ctx context.Context, key string) (json.RawMessage, err
 			switch {
 			case figma.IsRequestTooLarge(err):
 				s.ctx.Log.Warnf("file %s is too large for Figma to return whole; using targeted requests instead", key)
-				if cerr := s.Cache.SetTooLarge(key, true); cerr != nil {
+				if cerr := s.Cache.SetTooLarge(key, tooLargeRefused); cerr != nil {
 					s.ctx.Log.Warnf("cache write failed: %v", cerr)
 				}
 				st.tooLarge = true
+				st.tooLargeReason = tooLargeRefused
 				return nil, errTooLarge
 			case figctl.From(err).Code == figctl.CodeNetwork:
 				// Remember transient failures briefly; a new stamp or --refresh retries.
 				st.networkFallback = true
+				st.fallbackErr = figctl.From(err).Message
 				if cerr := s.Cache.DeferWholeFile(key, stamp, 2*time.Minute); cerr != nil {
 					s.ctx.Log.Warnf("cache write failed: %v", cerr)
 				}
@@ -456,7 +470,7 @@ func (s *Session) FileRaw(ctx context.Context, key string) (json.RawMessage, err
 		}
 		if limit := int64(s.ctx.Flags.MaxFileMB) * 1024 * 1024; int64(len(raw)) > limit {
 			s.ctx.Log.Warnf("file %s is %s, above --max-file-mb %d; it will not be cached whole", key, cache.FormatBytes(int64(len(raw))), s.ctx.Flags.MaxFileMB)
-			if err := s.Cache.SetTooLarge(key, true); err != nil {
+			if err := s.Cache.SetTooLarge(key, tooLargeSize); err != nil {
 				s.ctx.Log.Warnf("cache write failed: %v", err)
 			}
 		} else if err := s.Cache.Put(key, entryKey, stamp, raw); err != nil {
@@ -544,9 +558,7 @@ func (s *Session) Nodes(ctx context.Context, key string, ids []string, opts figm
 			return nil, err
 		}
 	}
-	q := opts.Query()
-	q.Set("ids", joinIDs(ids))
-	nodes, err := cached(ctx, s, key, cache.Key("nodes", q), func(ctx context.Context) (*figma.GetFileNodesResponse, error) {
+	nodes, err := cached(ctx, s, key, nodesEntryKey(ids, opts), func(ctx context.Context) (*figma.GetFileNodesResponse, error) {
 		return s.Client.GetFileNodes(ctx, key, ids, opts)
 	})
 	if err != nil {
@@ -554,6 +566,32 @@ func (s *Session) Nodes(ctx context.Context, key string, ids []string, opts figm
 	}
 	s.touch(key, nodes.Name, nodes.Version, nodes.LastModified)
 	return nodes, nil
+}
+
+// cachedNodes returns a GET nodes response that an earlier Nodes call with
+// the same ids and options stored, without making a request. It reports
+// false when there is no current entry.
+func (s *Session) cachedNodes(ctx context.Context, key string, ids []string, opts figma.NodesOptions) (*figma.GetFileNodesResponse, bool, error) {
+	opts.Version = s.version
+	stamp, err := s.Stamp(ctx, key)
+	if err != nil {
+		return nil, false, err
+	}
+	data, ok, err := s.Cache.Get(key, nodesEntryKey(ids, opts), stamp)
+	if err != nil || !ok {
+		return nil, false, err
+	}
+	var out figma.GetFileNodesResponse
+	if err := json.Unmarshal(data, &out); err != nil {
+		return nil, false, nil
+	}
+	return &out, true, nil
+}
+
+func nodesEntryKey(ids []string, opts figma.NodesOptions) string {
+	q := opts.Query()
+	q.Set("ids", joinIDs(ids))
+	return cache.Key("nodes", q)
 }
 
 // nodesFromFile builds a GET nodes response from a whole document. Each

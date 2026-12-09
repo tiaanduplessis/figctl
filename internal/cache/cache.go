@@ -133,9 +133,12 @@ type Stamp struct {
 type State struct {
 	Stamp     Stamp     `json:"stamp"`
 	CheckedAt time.Time `json:"checkedAt"`
-	// TooLarge records that the whole document exceeded --max-file-mb, so
-	// later runs skip the full fetch.
+	// TooLarge records that the whole document could not be used, so later
+	// runs skip the full fetch. TooLargeReason says why: Figma refused it
+	// or it exceeded --max-file-mb. It is empty in states written before
+	// the reason was recorded.
 	TooLarge            bool      `json:"tooLarge,omitempty"`
+	TooLargeReason      string    `json:"tooLargeReason,omitempty"`
 	WholeFileRetryAfter time.Time `json:"wholeFileRetryAfter,omitempty"`
 	WholeFileRetryStamp Stamp     `json:"wholeFileRetryStamp,omitempty"`
 }
@@ -212,13 +215,14 @@ func (c *Cache) writeState(fileKey string, state State) error {
 	return writeFile(filepath.Join(dir, stateFile), raw)
 }
 
-// SetTooLarge records whether the whole document is too large to cache.
-func (c *Cache) SetTooLarge(fileKey string, tooLarge bool) error {
+// SetTooLarge records that the whole document cannot be used, and why.
+func (c *Cache) SetTooLarge(fileKey, reason string) error {
 	state, err := c.FileState(fileKey)
 	if err != nil {
 		return err
 	}
-	state.TooLarge = tooLarge
+	state.TooLarge = true
+	state.TooLargeReason = reason
 	return c.writeState(fileKey, state)
 }
 

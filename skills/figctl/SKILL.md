@@ -59,6 +59,11 @@ into separate calls in the current checkout; do not bypass the checker.
    figctl file tree "<url>" -o md
    figctl file find "<url>" --name "Login*"
    ```
+   When Figma will not return a large file whole, a search without `--node`
+   or `--page` reaches only the top level of pages not searched before. It
+   exits 6 with `truncated: true` and lists those pages in `hints`; an empty
+   `data` there is not "no match". Search the likely pages with
+   `--page <page id>`. Each page is one request, cached for later searches.
 2. Get a compact layout, styles, tokens, components, measurements, and 1x
    screenshot from the agreed frame. Use the full preset when assets or
    designer discussion are needed.
@@ -128,7 +133,7 @@ redirecting stdout saves the wrapper, not a file a token consumer can read.
 | 3 | auth error |
 | 4 | file, node, or local path not found |
 | 5 | rate limited |
-| 6 | partial success: keep `data`, inspect `data.failures` |
+| 6 | partial success: keep `data`, inspect `data.failures` (`file find`: the unsearched pages in `hints`) |
 | 7 | image mismatch: keep `data`, `data.passed` is false |
 
 In JSON mode, errors carry `error.code` and `error.hint` on stdout. Exit 6 and

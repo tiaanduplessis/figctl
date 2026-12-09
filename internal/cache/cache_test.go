@@ -187,11 +187,11 @@ func TestValidateTTL(t *testing.T) {
 		t.Fatal("fetch errors must propagate")
 	}
 
-	if err := c.SetTooLarge("FILE", true); err != nil {
+	if err := c.SetTooLarge("FILE", "refused"); err != nil {
 		t.Fatal(err)
 	}
 	state, err := c.FileState("FILE")
-	if err != nil || !state.TooLarge || state.Stamp != stamp {
+	if err != nil || !state.TooLarge || state.TooLargeReason != "refused" || state.Stamp != stamp {
 		t.Fatalf("state: %+v %v", state, err)
 	}
 }
