@@ -104,7 +104,7 @@ func (s *Session) nodeNotFound(nodeID, key string) error {
 		return nodeNotFound(nodeID, key)
 	}
 	return figctl.Newf(figctl.CodeNotFound, "node %s not found in file %s", nodeID, key).
-		WithHint("%s", "The whole document of "+key+" is not available, so a whole-file search only reaches the top level of each page. List its pages with figctl file tree "+key+" --depth 1, then search one with figctl file find "+key+" --page <page id> --name '<glob>'.")
+		WithHint("%s", "The whole document of "+key+" is not available, so a whole-file search only reaches the top level of pages not fetched before. List its pages with figctl file tree "+key+" --depth 1, then search one with figctl file find "+key+" --page <page id> --name '<glob>'.")
 }
 
 func scopeFromDocument(doc *figma.Node, components map[string]figma.Component, sets map[string]figma.ComponentSet, key, nodeID, page string) (*docScope, error) {

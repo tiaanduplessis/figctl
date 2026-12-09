@@ -127,7 +127,7 @@ func TestFindWithoutWholeDocumentReportsPartial(t *testing.T) {
 		t.Fatalf("a partial search must set truncated:\n%s", r.stdout)
 	}
 	hints := hintsOf(t, r)
-	for _, want := range []string{"Figma refused", "2 of 2 pages", "0:1 \"Screens\"", "1:2 \"Design System\"", "Rerun the same search with --page <page id>"} {
+	for _, want := range []string{"Figma refused", "2 of 2 pages", "0:1 \"Screens\"", "1:2 \"Design System\"", "Rerun the same search with --page <page id> added and without --cursor"} {
 		if !strings.Contains(hints, want) {
 			t.Errorf("hints lack %q:\n%s", want, hints)
 		}
@@ -217,5 +217,18 @@ func TestNodeNotFoundWithoutWholeDocument(t *testing.T) {
 	hint := decodeEnvelope(t, r.stdout)["error"].(map[string]any)["hint"].(string)
 	if !strings.Contains(hint, "--page <page id>") || strings.Contains(hint, "too large") {
 		t.Fatalf("hint should suggest a page-scoped search without guessing the cause:\n%s", hint)
+	}
+}
+
+// TestPinnedVersionKeepsTooLargeMarker checks that fetching an old version
+// whole does not clear the marker that describes the current version.
+func TestPinnedVersionKeepsTooLargeMarker(t *testing.T) {
+	api := setup(t)
+	refuseWholeDocument(api)
+	execute(t, "", "file", "find", figmatest.FileKey, "--name", "Login")
+	ok(t, execute(t, "", "file", "find", figmatest.FileKey, "--name", "Login", "--file-version", "1", "--refresh"))
+	r := execute(t, "", "file", "find", figmatest.FileKey, "--text", "Welcome back")
+	if r.code != figctl.ExitPartial {
+		t.Fatalf("exit = %d, want %d: a pinned fetch must not clear the marker\n%s", r.code, figctl.ExitPartial, r.stdout)
 	}
 }
