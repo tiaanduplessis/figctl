@@ -91,7 +91,7 @@ func refuseWholeDocument(api *figmatest.Server) {
 	})
 }
 
-func hintsOf(t *testing.T, r result) string {
+func joinedHints(t *testing.T, r result) string {
 	t.Helper()
 	hints, _ := decodeEnvelope(t, r.stdout)["hints"].([]any)
 	parts := make([]string, 0, len(hints))
@@ -126,7 +126,7 @@ func TestFindWithoutWholeDocumentReportsPartial(t *testing.T) {
 	if env["truncated"] != true {
 		t.Fatalf("a partial search must set truncated:\n%s", r.stdout)
 	}
-	hints := hintsOf(t, r)
+	hints := joinedHints(t, r)
 	for _, want := range []string{"Figma refused", "2 of 2 pages", "0:1 \"Screens\"", "1:2 \"Design System\"", "Rerun the same search with --page <page id> added and without --cursor"} {
 		if !strings.Contains(hints, want) {
 			t.Errorf("hints lack %q:\n%s", want, hints)
@@ -164,7 +164,7 @@ func TestFindPageWithoutWholeDocument(t *testing.T) {
 	if got := api.Count(http.MethodGet, fileKeyPath("/nodes")); got != nodes {
 		t.Fatalf("a whole-file search made %d GET nodes requests; cached pages must be reused", got-nodes)
 	}
-	hints := hintsOf(t, r)
+	hints := joinedHints(t, r)
 	if !strings.Contains(hints, "1 of 2 pages") || strings.Contains(hints, "0:1 \"Screens\"") {
 		t.Fatalf("only the uncached page should be a gap:\n%s", hints)
 	}
@@ -181,7 +181,7 @@ func TestFallbackHintNamesTheCause(t *testing.T) {
 		fail := figmatest.Response{Status: http.StatusInternalServerError, Body: map[string]any{"status": 500, "err": "Internal server error"}}
 		api.Enqueue(http.MethodGet, fileKeyPath(""), fail, fail, fail)
 		r := execute(t, "", "file", "find", figmatest.FileKey, "--name", "Login")
-		hints := hintsOf(t, r)
+		hints := joinedHints(t, r)
 		if !strings.Contains(hints, "Fetching the whole document of "+figmatest.FileKey+" failed (") || strings.Contains(hints, "--max-file-mb") {
 			t.Fatalf("hint should name the failed fetch:\n%s", hints)
 		}
@@ -190,7 +190,7 @@ func TestFallbackHintNamesTheCause(t *testing.T) {
 		setup(t)
 		ok(t, execute(t, "", "file", "find", figmatest.FileKey, "--name", "Login", "--max-file-mb", "0"))
 		r := execute(t, "", "file", "find", figmatest.FileKey, "--name", "Login", "--max-file-mb", "0")
-		if hints := hintsOf(t, r); !strings.Contains(hints, "above --max-file-mb when it was last fetched") {
+		if hints := joinedHints(t, r); !strings.Contains(hints, "above --max-file-mb when it was last fetched") {
 			t.Fatalf("hint should name --max-file-mb:\n%s", hints)
 		}
 		// Raising the limit and refreshing caches the whole document, which
@@ -198,7 +198,7 @@ func TestFallbackHintNamesTheCause(t *testing.T) {
 		ok(t, execute(t, "", "file", "find", figmatest.FileKey, "--name", "Login", "--refresh"))
 		r = execute(t, "", "file", "find", figmatest.FileKey, "--text", "Welcome back")
 		ok(t, r)
-		if hints := hintsOf(t, r); strings.Contains(hints, "targeted requests") {
+		if hints := joinedHints(t, r); strings.Contains(hints, "targeted requests") {
 			t.Fatalf("a whole document cached by --refresh should be used:\n%s", hints)
 		}
 	})

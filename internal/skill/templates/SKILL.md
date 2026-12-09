@@ -59,7 +59,6 @@ into separate calls in the current checkout; do not bypass the checker.
    figctl file tree "<url>" -o md
    figctl file find "<url>" --name "Login*"
    ```
-   Exit 6 from `file find` means pages were skipped: rerun with `--page <id>`.
 2. Get a compact layout, styles, tokens, components, measurements, and 1x
    screenshot from the agreed frame. Use the full preset when assets or
    designer discussion are needed.
@@ -129,7 +128,7 @@ redirecting stdout saves the wrapper, not a file a token consumer can read.
 | 3 | auth error |
 | 4 | file, node, or local path not found |
 | 5 | rate limited |
-| 6 | partial success: keep `data`, inspect `data.failures` (`file find`: the unsearched pages in `hints`) |
+| 6 | partial success: keep `data`, inspect `data.failures` (`file find`: skipped pages are in `hints`; rerun with `--page <id>`) |
 | 7 | image mismatch: keep `data`, `data.passed` is false |
 
 In JSON mode, errors carry `error.code` and `error.hint` on stdout. Exit 6 and
