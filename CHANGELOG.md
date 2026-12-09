@@ -31,6 +31,17 @@ breaking change.
   from the user. `auth status` adds `expiresAt`, and every command hints when
   the token expires within 14 days (was 7, and only `auth status` and
   `profile` commands).
+- `diff <expectedDir> <actualDir>` compares directories of PNGs paired by
+  relative path in one call, with a summary and per-pair results
+  (`diff.batch`). It exits 7 when a pair fails and 6 when a pair is missing or
+  unreadable; `--out` names a directory of diffs.
+- `diff` reports `bounds` and up to 8 `regions` of mismatched pixels.
+  `--ignore x,y,w,h` (repeatable) masks regions expected to change.
+- `diff --background <hex|auto>` flattens transparency before comparing, so a
+  transparent Figma render can match an opaque browser capture. The default
+  stays the checkerboard.
+- `diff --crop` and `--crop-expected x,y,w,h` compare a region of either image.
+- `-o plain` and table output of `diff` end with `bounds` and a note column.
 
 ### Changed
 
@@ -46,6 +57,9 @@ breaking change.
 - The missing `file_variables:read` scope and the Enterprise variables plan
   limit are warned about on stderr once per profile. Later runs keep a short
   `Plan limit:` entry in `hints` and leave stderr for real warnings.
+- `diff` of images with different sizes is a completed comparison (exit 7,
+  `passed: false`, `sizeMismatch` with a suggested crop) instead of a usage
+  error (exit 2).
 
 ### Fixed
 

@@ -38,7 +38,7 @@ codes, and error codes.
 | [`figctl devresources list`](#figctl-devresources-list) | List dev resources, optionally for specific nodes |
 | [`figctl devresources remove`](#figctl-devresources-remove) | Delete links from a file |
 | [`figctl devresources update`](#figctl-devresources-update) | Change the name or URL of existing links |
-| [`figctl diff`](#figctl-diff) | Compare local PNG screenshots and optionally write a visual diff |
+| [`figctl diff`](#figctl-diff) | Compare local PNG screenshots or directories of them, and optionally write visual diffs |
 | [`figctl file`](#figctl-file) | Read a Figma file: info, tree, find, and raw JSON |
 | [`figctl file find`](#figctl-file-find) | Search nodes by name glob, type, or text content |
 | [`figctl file get`](#figctl-file-get) | Print raw Figma API JSON for the document or specific nodes (escape hatch) |
@@ -817,34 +817,58 @@ Plus the [global flags](#global-flags).
 
 ## figctl diff
 
-Compare local PNG screenshots and optionally write a visual diff
+Compare local PNG screenshots or directories of them, and optionally write visual diffs
 
 ```
-figctl diff [expected.png] <actual.png> [flags]
+figctl diff [expected] <actual> [flags]
 ```
 
-Compare two local PNGs without credentials or network requests.
-Use --manifest render.json (or a node context JSON envelope) to select the
-expected PNG without guessing its filename. Pass --node for a multi-node
-manifest; only the actual PNG argument is needed in this mode. Comparison
-results retain the reference file version, node, and capture geometry.
+Compare two local PNGs, or two directories of PNGs, without credentials or
+network requests. Use --manifest render.json (or a node context JSON envelope)
+to select the expected PNG without guessing its filename. Pass --node for a
+multi-node manifest; only the actual PNG argument is needed in this mode.
+Comparison results retain the reference file version, node, and capture geometry.
 
-Images must have equal pixel dimensions; no resizing or cropping is applied.
+Batch mode: when both arguments are directories, PNGs are paired by relative
+path and each pair is compared with the same flags. The command is diff.batch
+(figctl schema diff.batch). --out names a directory, created if needed, that
+receives one diff PNG per pair at the same relative path; it must not be inside
+either input directory nor contain one. -o plain prints one line per path:
+name, passed, mismatchedPixels, mismatchRatio, bounds, note.
+
+No resizing is applied. When the compared sizes differ, the result is still a
+completed comparison with passed false, sizeMismatch {expected, actual} and a
+suggested crop; width, height, and totalPixels then describe the expected image,
+mismatchedPixels equals totalPixels, and mismatchRatio is 1. --crop x,y,w,h
+selects a region of the actual image and --crop-expected of the expected image.
 Each input is limited to 16 million pixels. Match viewport, crop, fonts, content,
 and capture scale. Render defaults to 2x; use --scale 1 for a 1x screenshot.
 
 --threshold controls per-pixel color tolerance (0 is most sensitive).
 --max-diff-ratio is the accepted fraction of mismatched pixels (0.01 = 1%).
 Detected anti-aliasing differences are ignored unless --include-aa is set.
-Transparency is compared over a checkerboard. The ratio measures pixel
-mismatch, not design quality.
+bounds is the box around every mismatched pixel and regions lists up to 8
+separate clusters, largest first. --ignore x,y,w,h (repeatable) never counts a
+region, such as a timer; the ratio then excludes ignored pixels. bounds,
+regions, and --ignore use the compared, post-crop coordinates, in the same
+x,y,w,h form.
 
-Exit 0 when mismatchRatio <= maxDiffRatio; exit 7 otherwise. Both return the
-same data envelope, including passed. Invalid inputs exit 2, missing paths
-exit 4, and other file I/O failures exit 1. --out writes a PNG on pass or fail,
-replacing an existing output but never an input. Its parent directory must exist.
-Red marks mismatches, yellow marks ignored anti-aliasing, and unchanged areas
-are faded. Without --out, only the comparison result is produced.
+Transparency is compared over a checkerboard by default, so a transparent
+render never matches an opaque capture by accident. --background flattens both
+images over a hex color first; --background auto uses the authored background
+from --manifest when it is not transparent, otherwise the actual image's
+top-left pixel (over white when that pixel is transparent). The ratio measures
+pixel mismatch, not design quality.
+
+Exit 0 when every comparison passes; exit 7 when one exceeds --max-diff-ratio
+or sizes differ. Both return the same data envelope, including passed. In batch
+mode, exit 6 when a PNG is missing on one side or cannot be read; data still
+holds every completed pair. Invalid inputs exit 2, missing paths exit 4, and
+other file I/O failures exit 1. --out writes a PNG on pass or fail, replacing
+an existing output but never an input. For one pair its parent directory must
+exist. Red marks mismatches, yellow marks ignored anti-aliasing, grey marks
+--ignore regions, and unchanged areas are faded. A size mismatch writes no diff
+PNG and has no diffPath. Without --out, only the comparison result is produced.
 
 Aliases: `compare`
 
@@ -852,19 +876,24 @@ Examples:
 
 ```sh
 figctl diff design.png implementation.png --out diff.png --max-diff-ratio 0.01 --json
-figctl diff before.png after.png --threshold 0 --include-aa
-figctl diff --manifest render.json --node 2:2 implementation.png --out diff.png
+figctl diff base/ branch/ --out diffs/ -o plain
+figctl diff --manifest render.json --node 2:2 implementation.png --background auto --out diff.png
+figctl diff before.png after.png --crop 0,0,764,282 --ignore 640,24,96,32
 ```
 
 Flags:
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
+| `--background` | `string` | - | flatten both images over a hex color, or auto (default: checkerboard) |
+| `--crop-expected` | `string` | - | compare only x,y,w,h of the expected image |
+| `--crop` | `string` | - | compare only x,y,w,h of the actual image |
+| `--ignore` | `string (repeatable)` | - | never count mismatches inside x,y,w,h (repeatable) |
 | `--include-aa` | `bool` | `false` | count detected anti-aliasing differences |
 | `--manifest` | `string` | - | JSON envelope from render or node context supplying the expected PNG |
 | `--max-diff-ratio` | `float` | `0` | allowed mismatch fraction between 0 and 1 (0.01 = 1%) |
 | `--node` | `string` | - | node id to select from --manifest |
-| `--out` | `string` | - | destination PNG path (optional) |
+| `--out` | `string` | - | destination PNG path, or a directory in batch mode (optional) |
 | `--threshold` | `float` | `0.1` | per-pixel color tolerance between 0 and 1 |
 
 Plus the [global flags](#global-flags).
