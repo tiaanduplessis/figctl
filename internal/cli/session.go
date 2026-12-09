@@ -22,6 +22,29 @@ import (
 // errTooLarge marks a file whose whole document exceeds --max-file-mb.
 var errTooLarge = errors.New("file document exceeds --max-file-mb")
 
+// queuedErr is a local rate limit queue rejection of the speculative
+// whole-document fetch. It matches errTooLarge, so callers that can use
+// targeted requests fall back; callers that need the whole document report
+// the RATE_LIMITED error it wraps, through wholeFileErr.
+type queuedErr struct{ err error }
+
+func (e queuedErr) Error() string   { return e.err.Error() }
+func (e queuedErr) Unwrap() []error { return []error{errTooLarge, e.err} }
+
+// wholeFileErr maps a failure to fetch the whole document for a command that
+// cannot fall back: a queue rejection stays RATE_LIMITED, and only a real
+// size refusal becomes the --max-file-mb usage error.
+func wholeFileErr(err error, key string, maxFileMB int, hint string) error {
+	var queued queuedErr
+	if errors.As(err, &queued) {
+		return queued.err
+	}
+	if errors.Is(err, errTooLarge) {
+		return figctl.Newf(figctl.CodeUsage, "file %s is larger than --max-file-mb (%d MB)", key, maxFileMB).WithHint("%s", hint)
+	}
+	return err
+}
+
 // Session bundles the resolved profile, the API client, and the cache for
 // one command. It implements the whole-file strategy: the full document is
 // fetched once per file version and later queries are served locally.
@@ -422,8 +445,7 @@ func (s *Session) FileRaw(ctx context.Context, key string) (json.RawMessage, err
 				// The local queue was longer than the speculative budget, and
 				// nothing was sent. The targeted requests get the rest of it.
 				s.ctx.Log.Warnf("other figctl processes are using the rate limit; using targeted requests for %s instead of the whole document", key)
-				st.tooLarge = true
-				return nil, errTooLarge
+				return nil, queuedErr{err}
 			}
 			return nil, err
 		}

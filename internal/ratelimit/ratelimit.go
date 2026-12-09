@@ -103,67 +103,65 @@ func New(opts Options) *Limiter {
 // Wait reserves the next slot of the tier and sleeps until it comes. When
 // the slot is further away than the limiter will wait, or past the context
 // deadline, it reserves nothing and returns RATE_LIMITED at once. A 429
-// another process reports while this one waits holds it too.
+// another process reports while this one sleeps sends it back to the queue
+// for a fresh slot after the hold, so callers stay spaced.
 func (l *Limiter) Wait(ctx context.Context, tier figma.Tier) error {
 	rate, ok := l.opts.Rates[tier]
 	if !ok || rate.Interval <= 0 || rate.Burst <= 0 {
 		return nil
 	}
-	var wait time.Duration
-	var granted bool
-	err := l.update(ctx, func(st state, now time.Time) bool {
-		tat := st.get(tier)
-		if tat.Before(now) {
-			tat = now
-		}
-		next := tat.Add(rate.Interval)
-		wait = max(next.Add(-time.Duration(rate.Burst)*rate.Interval).Sub(now), 0)
-		if wait > l.limit(ctx, now) {
-			return false
-		}
-		st.set(tier, next)
-		granted = true
-		return true
-	})
-	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		l.opts.Debugf("rate limiter unavailable, sending unthrottled: %v", err)
-		return nil
+	giveUp := l.opts.Now().Add(l.opts.MaxWait)
+	if deadline, ok := ctx.Deadline(); ok && deadline.Before(giveUp) {
+		giveUp = deadline
 	}
 	for {
-		if !granted {
-			return queueFull(tier, wait)
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		if wait > 0 {
-			l.opts.Debugf("rate limit: queued %s for a Tier %d slot", wait.Round(time.Millisecond), tier)
-			if err := l.opts.Sleep(ctx, wait); err != nil {
-				return err
-			}
-		}
-		// Check for a hold published while this caller slept.
-		wait = 0
+		var wait time.Duration
+		granted := false
 		err := l.update(ctx, func(st state, now time.Time) bool {
-			if held := st.held(tier); held.After(now) {
-				wait = held.Sub(now)
-				granted = wait <= l.limit(ctx, now)
+			tat := st.get(tier)
+			if tat.Before(now) {
+				tat = now
 			}
+			next := tat.Add(rate.Interval)
+			wait = max(next.Add(-time.Duration(rate.Burst)*rate.Interval).Sub(now), 0)
+			if wait > 0 && now.Add(wait).After(giveUp) {
+				return false
+			}
+			st.set(tier, next)
+			granted = true
+			return true
+		})
+		switch {
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case err != nil:
+			l.opts.Debugf("rate limiter unavailable, sending unthrottled: %v", err)
+			return nil
+		case !granted:
+			return queueFull(tier, wait)
+		case wait == 0:
+			return nil
+		}
+		l.opts.Debugf("rate limit: queued %s for a Tier %d slot", wait.Round(time.Millisecond), tier)
+		if err := l.opts.Sleep(ctx, wait); err != nil {
+			return err
+		}
+		// A hold published while this caller slept voids its slot.
+		held := false
+		err = l.update(ctx, func(st state, now time.Time) bool {
+			held = st.held(tier).After(now)
 			return false
 		})
-		if err != nil || wait == 0 {
+		switch {
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case err != nil || !held:
 			return nil
 		}
 	}
-}
-
-// limit is how long a caller may still queue.
-func (l *Limiter) limit(ctx context.Context, now time.Time) time.Duration {
-	limit := l.opts.MaxWait
-	if deadline, ok := ctx.Deadline(); ok {
-		limit = min(limit, deadline.Sub(now))
-	}
-	return limit
 }
 
 func queueFull(tier figma.Tier, wait time.Duration) error {

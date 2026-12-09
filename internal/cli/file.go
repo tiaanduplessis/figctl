@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -202,12 +201,8 @@ func init() {
 			return ctx.Print(raw)
 		}
 		raw, err := session.FileRaw(rctx, r.FileKey)
-		if errors.Is(err, errTooLarge) {
-			return figctl.Newf(figctl.CodeUsage, "file %s is larger than --max-file-mb (%d MB)", r.FileKey, ctx.Flags.MaxFileMB).
-				WithHint("Narrow the request with --node <id> or --depth N, or raise --max-file-mb.")
-		}
 		if err != nil {
-			return err
+			return wholeFileErr(err, r.FileKey, ctx.Flags.MaxFileMB, "Narrow the request with --node <id> or --depth N, or raise --max-file-mb.")
 		}
 		env := ctx.Envelope(raw)
 		env.AddHint("The whole document is large; prefer figctl file tree and figctl node inspect for token-efficient views.")

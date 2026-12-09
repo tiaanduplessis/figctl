@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -404,12 +403,8 @@ func lookupNodes(ctx context.Context, session *Session, key string, ids []string
 func subtrees(ctx context.Context, session *Session, key string, ids []string, maxFileMB int) ([]*figma.Node, string, error) {
 	if len(ids) == 0 {
 		file, err := session.File(ctx, key)
-		if errors.Is(err, errTooLarge) {
-			return nil, "", figctl.Newf(figctl.CodeUsage, "file %s is larger than --max-file-mb (%d MB)", key, maxFileMB).
-				WithHint("Narrow the request with --node <id>, or raise --max-file-mb.")
-		}
 		if err != nil {
-			return nil, "", err
+			return nil, "", wholeFileErr(err, key, maxFileMB, "Narrow the request with --node <id>, or raise --max-file-mb.")
 		}
 		return []*figma.Node{file.Document}, file.Version, nil
 	}

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -181,5 +182,19 @@ func TestRenderWidthComputesScale(t *testing.T) {
 		if r.code != figctl.ExitUsage {
 			t.Fatalf("%v: exit %d\n%s", args, r.code, r.stdout)
 		}
+	}
+}
+
+func TestQueueRejectionFallsBackButSurfacesForWholeFileCommands(t *testing.T) {
+	limited := figctl.New(figctl.CodeRateLimited, "queued")
+	err := error(queuedErr{limited})
+	if !errors.Is(err, errTooLarge) {
+		t.Fatal("a queue rejection must let targeted callers fall back")
+	}
+	if got := figctl.From(wholeFileErr(err, "KEY", 200, "hint")); got.Code != figctl.CodeRateLimited {
+		t.Fatalf("whole-file callers must see RATE_LIMITED, got %s", got.Code)
+	}
+	if got := figctl.From(wholeFileErr(errTooLarge, "KEY", 200, "hint")); got.Code != figctl.CodeUsage || !strings.Contains(got.Message, "--max-file-mb") {
+		t.Fatalf("a real size refusal: %+v", got)
 	}
 }

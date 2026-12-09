@@ -104,8 +104,40 @@ func TestQueuedCallerHonoursAHoldPublishedWhileItSleeps(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The slot at +1s fell inside the 5s hold, so the caller queues again
+	// and gets the first slot after it.
 	if want := []time.Duration{time.Second, 4 * time.Second}; !slices.Equal(clock.sleeps, want) {
 		t.Fatalf("sleeps = %v, want %v: the queued caller must wait out the hold", clock.sleeps, want)
+	}
+	// The next caller is spaced one interval after it, not sent alongside.
+	clock.sleeps = nil
+	if err := l.Wait(ctx, figma.Tier1); err != nil {
+		t.Fatal(err)
+	}
+	if want := []time.Duration{time.Second}; !slices.Equal(clock.sleeps, want) {
+		t.Fatalf("after the hold sleeps = %v, want %v", clock.sleeps, want)
+	}
+
+	// The queue budget covers the whole call, including a requeue.
+	clock.sleeps = nil
+	published = false
+	capped := ratelimit.New(ratelimit.Options{Dir: dir, Rates: rates, MaxWait: 3 * time.Second, Now: clock.Now, Sleep: func(ctx context.Context, d time.Duration) error {
+		if !published {
+			published = true
+			other.Backoff(figma.Tier1, 5*time.Second)
+		}
+		return clock.Sleep(ctx, d)
+	}})
+	var e *figctl.Error
+	if err := capped.Wait(ctx, figma.Tier1); !errors.As(err, &e) || e.Code != figctl.CodeRateLimited {
+		t.Fatalf("a requeue past MaxWait: %v, sleeps %v", err, clock.sleeps)
+	}
+
+	// A cancelled context reserves nothing.
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := l.Wait(cancelled, figma.Tier1); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled: %v", err)
 	}
 }
 
