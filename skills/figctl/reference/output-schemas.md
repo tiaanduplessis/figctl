@@ -904,6 +904,39 @@ remains on stdout with `data.passed: false`).
 | `includeAA` | boolean | yes |  |
 | `passed` | boolean | yes |  |
 | `diffPath` | string |  |  |
+| `bounds` | Rect |  | Smallest rectangle around all mismatched pixels |
+| `bounds.x` | integer | yes |  |
+| `bounds.y` | integer | yes |  |
+| `bounds.width` | integer | yes |  |
+| `bounds.height` | integer | yes |  |
+| `regions` | array of Region |  | Up to 8 separate clusters of mismatched pixels |
+| `regions[].x` | integer | yes |  |
+| `regions[].y` | integer | yes |  |
+| `regions[].width` | integer | yes |  |
+| `regions[].height` | integer | yes |  |
+| `regions[].pixels` | integer | yes |  |
+| `sizeMismatch` | SizeMismatch |  | Set when the compared sizes differ. Pixels are not compared; width |
+| `sizeMismatch.expected` | array of integer | yes |  |
+| `sizeMismatch.actual` | array of integer | yes |  |
+| `sizeMismatch.suggestion` | string | yes | Flags that crop both images to their shared top-left area. |
+| `crop` | Rect |  |  |
+| `crop.x` | integer | yes |  |
+| `crop.y` | integer | yes |  |
+| `crop.width` | integer | yes |  |
+| `crop.height` | integer | yes |  |
+| `cropExpected` | Rect |  |  |
+| `cropExpected.x` | integer | yes |  |
+| `cropExpected.y` | integer | yes |  |
+| `cropExpected.width` | integer | yes |  |
+| `cropExpected.height` | integer | yes |  |
+| `ignore` | array of Rect |  |  |
+| `ignore[].x` | integer | yes |  |
+| `ignore[].y` | integer | yes |  |
+| `ignore[].width` | integer | yes |  |
+| `ignore[].height` | integer | yes |  |
+| `ignoredPixels` | integer |  | Pixels inside --ignore regions. mismatchRatio is mismatchedPixels / (totalPixels - ignoredPixels). |
+| `background` | string |  | Hex color both images were flattened over before comparison. |
+| `backgroundSource` | string |  |  |
 | `reference` | diffReference |  |  |
 | `reference.manifest` | string | yes |  |
 | `reference.nodeId` | string | yes |  |
@@ -1063,6 +1096,7 @@ remains on stdout with `data.passed: false`).
 - `devresources.remove`
 - `devresources.update`
 - `diff`
+- `diff.batch`
 - `file.find`
 - `file.get` (no static schema: file get returns the raw Figma file or nodes JSON, whose shape is Figma's own file schema, not a figctl type)
 - `file.info`

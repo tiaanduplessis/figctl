@@ -90,6 +90,7 @@ var schemaTargets = []schemaTarget{
 	{name: "projects.files", value: fileList{}},
 	{name: "projects.list", value: projectList{}},
 	{name: "diff", value: diffData{}},
+	{name: "diff.batch", value: diffBatchData{}},
 	{name: "render", value: renderData{}},
 	{name: "schema", value: schemaList{}},
 	{name: "skill.install", value: skillResult{}},

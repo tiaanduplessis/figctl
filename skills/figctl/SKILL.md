@@ -47,9 +47,10 @@ valid names in the error.
 | Read one discussion from a ticket | `comments list <ref> --thread <comment-id> -o md` |
 | Check local cache availability | `cache status -o table` |
 | Compare screenshots | `diff --manifest render.json implementation.png --out diff.png --json` |
+| Compare screenshot directories | `diff base/ branch/ --out diffs/ -o plain` |
 
-Keep shell calls simple. Batch supported node ids with repeated `--node` rather
-than shell loops. If a permission checker rejects a compound command, split it
+Keep shell calls simple. Batch supported node ids with repeated `--node`, and
+compare two directories of PNGs with one `diff` call, rather than shell loops. If a permission checker rejects a compound command, split it
 into separate calls in the current checkout; do not bypass the checker.
 
 ## Implement a design
@@ -92,9 +93,11 @@ To render separately, use `figctl render "<url>" --scale 1 --out ./design`
 and take the PNG path from its manifest (2x PNG by default). With one node,
 `--out x.png` writes exactly `x.png`; `--width 390` (or `--height`) picks the
 scale that matches a capture's pixel size instead of guessing one.
-`diff` accepts equal-sized PNGs up to 16 million pixels each; it never resizes
-inputs. The example accepts 1% mismatched pixels; the default accepts none.
-The mismatch ratio measures pixel differences, not overall design quality.
+`diff` never resizes PNGs; a size mismatch fails with a suggested `--crop`.
+Flatten a transparent render with `--background auto`, and `--ignore x,y,w,h`
+only regions meant to change (`bounds` locates them). `-o plain` prints one line
+per pair. The example accepts 1% mismatched pixels; the default accepts none.
+The ratio measures pixel differences, not design quality.
 
 ## Output and errors
 
@@ -189,8 +192,9 @@ Profile selection: `--profile`, `FIGCTL_PROFILE`, `FIGMA_TOKEN` (implicit `env`
 profile), `.figctl.yaml`, then the user default. `--token-file` overrides the
 credential source. Check `auth status` before reading a client's file.
 
-Never guess payload fields. `figctl schema node.context`, `figctl schema diff`,
-and `figctl schema envelope` print their JSON Schemas; `figctl schema` lists them.
+Never guess payload fields. `figctl schema <command>`, such as `node.context`,
+`diff`, `diff.batch`, or `envelope`, prints its JSON Schema; `figctl schema`
+lists them.
 
 Figma writes such as comments and dev resource links require the user's request
 or approval; implementing a design alone does not authorize them.

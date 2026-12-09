@@ -142,7 +142,6 @@ func TestInvalidInputs(t *testing.T) {
 		opts Options
 		code figctl.Code
 	}{
-		{a, b, Options{}, figctl.CodeUsage},
 		{a, "missing.png", Options{}, figctl.CodeNotFound},
 		{dir, a, Options{}, figctl.CodeUsage},
 		{a, a, Options{Out: a}, figctl.CodeUsage},

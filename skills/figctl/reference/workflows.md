@@ -190,15 +190,39 @@ browser tools at the same viewport, crop, and device scale. Wait for fonts and
 images to load; keep content and animation state consistent. `render` defaults
 to 2x, so explicitly use 1x when the browser screenshot is 1x.
 
-`diff` runs offline and accepts equal-sized PNGs up to 16 million pixels each.
-It never resizes inputs. `--threshold` is color tolerance per pixel;
+`diff` runs offline and accepts PNGs up to 16 million pixels each. It never
+resizes inputs. `--threshold` is color tolerance per pixel;
 `--max-diff-ratio 0.01` accepts up to 1% mismatched pixels. The default accepted
 ratio is zero. Detected anti-aliasing is ignored; use `--include-aa` to count it.
-Transparency is compared over a checkerboard.
+
+Prepare inputs with flags, not with `sips`, ffmpeg, or Pillow:
+
+- **Transparency.** By default transparent pixels are compared over a
+  checkerboard, so a transparent render never matches an opaque capture by
+  accident. A Figma render (often transparent) against a browser capture
+  (opaque) needs `--background auto`: it flattens both images over the
+  authored background from `--manifest`, or else over the actual image's
+  top-left pixel. `--background '#ffffff'` picks the color. The result reports
+  `background` and `backgroundSource`. A hint says when one side is transparent
+  and the other is not.
+- **Size.** Different sizes are a completed comparison: exit 7, `passed: false`,
+  `sizeMismatch: {expected: [w, h], actual: [w, h], suggestion}` and
+  `mismatchRatio: 1`. The suggestion is the `--crop` (actual) or
+  `--crop-expected` flag that compares the shared top-left area, for example
+  `--crop 0,0,764,282`. Crop only to remove capture chrome or scrollbar
+  padding; a real layout height change is a finding.
+- **Expected changes.** `bounds` is the `x,y,width,height` box around every
+  mismatched pixel and `regions` lists up to 8 separate clusters, largest
+  first. Pass a region to `--ignore x,y,w,h` (repeatable) only when it is
+  meant to change, such as a countdown or a timestamp. The ratio then excludes
+  ignored pixels and `ignoredPixels` counts them. All coordinates are in the
+  compared, post-crop image.
 
 Exit 0 means the ratio is within the limit; exit 7 means it exceeds the limit.
 Both print comparison data (`passed`, `mismatchedPixels`, `totalPixels`,
-`mismatchRatio`, dimensions, settings, and optional `diffPath`). Under `set -e`,
+`mismatchRatio`, `bounds`, `regions`, dimensions, settings, and optional
+`diffPath`). `-o plain` prints the same as one tab-separated line ending in
+`bounds` and a note, so no JSON parser is needed. Under `set -e`,
 handle exit 7 explicitly so the agent can inspect the result and continue.
 For example, this preserves the result while stopping on real errors:
 
@@ -219,6 +243,34 @@ rejected as output destinations. Omit it when only the metrics are needed.
 Read the diff with a vision tool: red marks mismatches, yellow marks ignored
 anti-aliasing, and unchanged regions are faded. Fix the highlighted differences
 and repeat; the mismatch ratio alone is not a design-quality score.
+
+## Compare directories of screenshots
+
+For base-versus-branch regression, or a folder of renders against captures,
+compare the directories in one call instead of a shell loop:
+
+```sh
+figctl diff screenshots/base screenshots/branch --out screenshots/diff -o plain
+```
+
+PNGs are paired by relative path, including subdirectories, and every pair uses
+the same flags (`--threshold`, `--max-diff-ratio`, `--background`, `--crop`,
+`--ignore`). `-o plain` prints one line per path:
+`name passed mismatchedPixels mismatchRatio bounds note`. The note names a size
+mismatch with its crop flags, a path missing on one side, or a read error. The
+counts go to stderr, for example `9 pairs: 5 passed, 4 failed (1 size mismatch),
+1 missing actual`. `-o md` shows the same table under the summary.
+
+`--out` names a directory, created if needed, outside both inputs; each diff
+lands at the pair's relative path. The JSON command is `diff.batch`
+(`figctl schema diff.batch`): `summary` holds `pairs`, `passed`, `failed`,
+`sizeMismatches`, `missingExpected`, `missingActual`, and `errors`; `items`
+holds one comparison per pair with its `name`; `failures` lists paths that
+could not be compared.
+
+Exit 0 when every pair passes, 7 when any pair fails, and 6 when a PNG is
+missing on one side or cannot be read. Exit 6 takes precedence; read
+`summary` and `items` either way.
 
 ## Export the icons of a page
 

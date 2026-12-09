@@ -174,23 +174,43 @@ scale; `render` defaults to 2x, so the example explicitly requests 1x.
 
 `diff` compares local PNGs without credentials or network requests. It returns
 `passed`, `mismatchedPixels`, `totalPixels`, `mismatchRatio`, `width`, `height`,
-the comparison settings, absolute input paths, and an optional `diffPath`.
+`bounds` and `regions` of the mismatched pixels, the comparison settings,
+absolute input paths, and an optional `diffPath`. `-o plain` prints the same as
+one line.
 
 - `--threshold 0.1` controls per-pixel color tolerance (0 is most sensitive).
 - `--max-diff-ratio 0.01` accepts up to 1% mismatched pixels; the default is 0.
-- Detected anti-aliasing is ignored unless `--include-aa` is set. Transparency
-  is compared over a checkerboard.
+- Detected anti-aliasing is ignored unless `--include-aa` is set.
+- Transparency is compared over a checkerboard by default. `--background auto`
+  flattens both images over the authored background from `--manifest`, or the
+  actual image's top-left pixel, so a transparent render can match an opaque
+  browser capture. `--background '#ffffff'` picks the color.
+- `--crop x,y,w,h` and `--crop-expected x,y,w,h` compare a region of the actual
+  or expected image. `--ignore x,y,w,h` (repeatable) masks regions expected to
+  change, such as a timer.
 - `--out` writes a PNG on pass or fail: red for mismatches, yellow for ignored
   anti-aliasing, and faded unchanged regions. Its parent directory must exist.
   Existing output is replaced; neither input can be the output. Omit the flag
   to return metrics without writing an image.
-- Inputs must have equal dimensions and at most 16 million pixels each.
-  No resizing is applied. Match fonts, content, and animation state as well.
+- Inputs are limited to 16 million pixels each and never resized. Different
+  sizes give a failed result with `sizeMismatch` and a suggested `--crop`.
+  Match fonts, content, and animation state as well.
 
 Exit 0 means the mismatch ratio is within the limit; exit 7 means it exceeds
-it. Both print the same data envelope, with `passed` true or false. Handle exit
-7 explicitly in scripts using `set -e`. The ratio measures pixel differences,
-not design quality; inspect the diff image before deciding what to fix.
+it or the sizes differ. Both print the same data envelope, with `passed` true or
+false. Handle exit 7 explicitly in scripts using `set -e`. The ratio measures
+pixel differences, not design quality; inspect the diff image before deciding
+what to fix.
+
+Compare two directories of screenshots, paired by relative path, in one call:
+
+```sh
+figctl diff screenshots/base screenshots/branch --out screenshots/diff -o plain
+```
+
+It prints one line per path and a summary, exits 7 when a pair fails and 6 when
+a PNG is missing on one side or unreadable. `figctl schema diff.batch` describes
+the JSON.
 
 ### 5. Wire up the design tokens
 
