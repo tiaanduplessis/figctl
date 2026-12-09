@@ -91,7 +91,7 @@ func (s *Session) wholeFileFallbackHint(key string) string {
 	case st.tooLargeReason == tooLargeRefused:
 		return "Figma refused to return the whole document of " + key + " because it is too large, so targeted requests were used."
 	case st.tooLargeReason == tooLargeSize:
-		return "The whole document of " + key + " is above --max-file-mb (" + strconv.Itoa(s.ctx.Flags.MaxFileMB) + " MB), so targeted requests were used. Raise --max-file-mb and pass --refresh to fetch it whole."
+		return "The whole document of " + key + " was above --max-file-mb when it was last fetched, so targeted requests were used. Raise --max-file-mb and pass --refresh to fetch it whole."
 	}
 	return "An earlier whole-document fetch of " + key + " was refused by Figma or was above --max-file-mb, so targeted requests were used. Use --refresh to retry it."
 }
@@ -104,7 +104,7 @@ func (s *Session) nodeNotFound(nodeID, key string) error {
 		return nodeNotFound(nodeID, key)
 	}
 	return figctl.Newf(figctl.CodeNotFound, "node %s not found in file %s", nodeID, key).
-		WithHint("%s", "File "+key+" is too large to search whole. List its pages with figctl file tree "+key+" --depth 1, then search one with figctl file find "+key+" --page <page id> --name '<glob>'.")
+		WithHint("%s", "The whole document of "+key+" is not available, so a whole-file search only reaches the top level of each page. List its pages with figctl file tree "+key+" --depth 1, then search one with figctl file find "+key+" --page <page id> --name '<glob>'.")
 }
 
 func scopeFromDocument(doc *figma.Node, components map[string]figma.Component, sets map[string]figma.ComponentSet, key, nodeID, page string) (*docScope, error) {

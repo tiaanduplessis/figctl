@@ -475,6 +475,8 @@ func (s *Session) FileRaw(ctx context.Context, key string) (json.RawMessage, err
 			}
 		} else if err := s.Cache.Put(key, entryKey, stamp, raw); err != nil {
 			s.ctx.Log.Warnf("cache write failed: %v", err)
+		} else if err := s.Cache.ClearTooLarge(key); err != nil {
+			s.ctx.Log.Warnf("cache write failed: %v", err)
 		}
 	} else {
 		s.ctx.Log.Debugf("cache hit whole file %s", key)

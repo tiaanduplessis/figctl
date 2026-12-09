@@ -168,8 +168,8 @@ func gapHint(key string, res *findResult) string {
 		names = append(names, canvas.ID+" \""+strings.Join(strings.Fields(canvas.Name), " ")+"\"")
 	}
 	return fmt.Sprintf("Partial search: %d of %d pages were searched only to their top level nodes: %s. "+
-		"Search one with figctl file find %s --page <page id>; each page is one request and is cached, so later searches of the whole file include it.",
-		len(res.gaps), res.pages, strings.Join(names, ", "), key)
+		"Rerun the same search with --page <page id> added; each page is one request and is cached, so later searches of the whole file include it.",
+		len(res.gaps), res.pages, strings.Join(names, ", "))
 }
 
 var fileFindCmd = &cobra.Command{

@@ -226,6 +226,21 @@ func (c *Cache) SetTooLarge(fileKey, reason string) error {
 	return c.writeState(fileKey, state)
 }
 
+// ClearTooLarge forgets that the whole document could not be used, after
+// it was fetched and cached whole.
+func (c *Cache) ClearTooLarge(fileKey string) error {
+	state, err := c.FileState(fileKey)
+	if err != nil {
+		return err
+	}
+	if !state.TooLarge {
+		return nil
+	}
+	state.TooLarge = false
+	state.TooLargeReason = ""
+	return c.writeState(fileKey, state)
+}
+
 // DeferWholeFile remembers a transient whole-document failure for a bounded time.
 // The marker is account- and file-scoped, and applies only to the failed stamp.
 func (c *Cache) DeferWholeFile(fileKey string, stamp Stamp, delay time.Duration) error {

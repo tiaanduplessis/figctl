@@ -60,7 +60,7 @@ into separate calls in the current checkout; do not bypass the checker.
    figctl file find "<url>" --name "Login*"
    ```
    On a file too large to fetch whole, a search without `--node` or `--page`
-   exits 6 and lists unsearched pages in `hints`; empty `data` is not "no
+   exits 6 if it skipped pages, listed in `hints`; empty `data` is then not "no
    match". Search likely pages with `--page <page id>` (one cached request).
 2. Get a compact layout, styles, tokens, components, measurements, and 1x
    screenshot from the agreed frame. Use the full preset when assets or

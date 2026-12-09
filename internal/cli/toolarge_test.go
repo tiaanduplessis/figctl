@@ -127,7 +127,7 @@ func TestFindWithoutWholeDocumentReportsPartial(t *testing.T) {
 		t.Fatalf("a partial search must set truncated:\n%s", r.stdout)
 	}
 	hints := hintsOf(t, r)
-	for _, want := range []string{"Figma refused", "2 of 2 pages", "0:1 \"Screens\"", "1:2 \"Design System\"", "--page <page id>"} {
+	for _, want := range []string{"Figma refused", "2 of 2 pages", "0:1 \"Screens\"", "1:2 \"Design System\"", "Rerun the same search with --page <page id>"} {
 		if !strings.Contains(hints, want) {
 			t.Errorf("hints lack %q:\n%s", want, hints)
 		}
@@ -190,8 +190,16 @@ func TestFallbackHintNamesTheCause(t *testing.T) {
 		setup(t)
 		ok(t, execute(t, "", "file", "find", figmatest.FileKey, "--name", "Login", "--max-file-mb", "0"))
 		r := execute(t, "", "file", "find", figmatest.FileKey, "--name", "Login", "--max-file-mb", "0")
-		if hints := hintsOf(t, r); !strings.Contains(hints, "above --max-file-mb (0 MB)") {
+		if hints := hintsOf(t, r); !strings.Contains(hints, "above --max-file-mb when it was last fetched") {
 			t.Fatalf("hint should name --max-file-mb:\n%s", hints)
+		}
+		// Raising the limit and refreshing caches the whole document, which
+		// must clear the marker so later searches are complete again.
+		ok(t, execute(t, "", "file", "find", figmatest.FileKey, "--name", "Login", "--refresh"))
+		r = execute(t, "", "file", "find", figmatest.FileKey, "--text", "Welcome back")
+		ok(t, r)
+		if hints := hintsOf(t, r); strings.Contains(hints, "targeted requests") {
+			t.Fatalf("a whole document cached by --refresh should be used:\n%s", hints)
 		}
 	})
 }
@@ -207,7 +215,7 @@ func TestNodeNotFoundWithoutWholeDocument(t *testing.T) {
 		t.Fatalf("want NOT_FOUND:\n%s", r.stdout)
 	}
 	hint := decodeEnvelope(t, r.stdout)["error"].(map[string]any)["hint"].(string)
-	if !strings.Contains(hint, "--page <page id>") {
-		t.Fatalf("hint should suggest a page-scoped search:\n%s", hint)
+	if !strings.Contains(hint, "--page <page id>") || strings.Contains(hint, "too large") {
+		t.Fatalf("hint should suggest a page-scoped search without guessing the cause:\n%s", hint)
 	}
 }
