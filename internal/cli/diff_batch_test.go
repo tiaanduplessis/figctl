@@ -126,7 +126,7 @@ func TestDiffBatch(t *testing.T) {
 			t.Fatalf("%s: %+v", mode, r)
 		}
 	}
-	if !strings.Contains(r.stdout, "5 pairs: 2 passed, 2 failed (1 size mismatch), 1 unreadable") {
+	if strings.Count(r.stdout, "5 pairs: 2 passed, 2 failed (1 size mismatch), 1 unreadable") != 1 {
 		t.Fatalf("md summary: %s", r.stdout)
 	}
 }
@@ -276,5 +276,56 @@ func TestDiffBackground(t *testing.T) {
 	r = execute(t, "", "diff", render, capture, "--background", "#ffffff", "--json")
 	if r.code != figctl.ExitImageMismatch || data(t, r, "diff")["backgroundSource"] != "flag" {
 		t.Fatalf("hex: %+v", r)
+	}
+}
+
+// Diff destinations never reach an input, through the --out choice or a
+// symlink inside it, and one bad destination does not stop the batch.
+func TestDiffBatchOutputSafety(t *testing.T) {
+	isolate(t)
+	e, a := batchDirs(t)
+	r := execute(t, "", "diff", e, a, "--out", filepath.Dir(e))
+	if r.code != 2 || errorCode(t, r) != "USAGE" {
+		t.Fatalf("--out containing inputs: %+v", r)
+	}
+	nested := filepath.Join(e, "nested", "same.png")
+	before, err := os.ReadFile(nested)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	if err := os.Symlink(filepath.Join(e, "nested"), filepath.Join(out, "nested")); err != nil {
+		t.Skip(err)
+	}
+	if err := os.WriteFile(filepath.Join(out, "size.png"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(out, "changed.png"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	r = execute(t, "", "diff", e, a, "--out", out, "--json")
+	d := data(t, r, "diff.batch")
+	reasons := map[string]string{}
+	for _, f := range items(t, d, "failures") {
+		reasons[f["name"].(string)] = f["reason"].(string)
+	}
+	if r.code != figctl.ExitPartial || reasons["nested/same.png"] != "error" || reasons["changed.png"] != "error" {
+		t.Fatalf("%+v", r)
+	}
+	if after, err := os.ReadFile(nested); err != nil || !bytes.Equal(before, after) {
+		t.Fatal("diff overwrote an input through a symlink")
+	}
+	if _, err := os.Stat(filepath.Join(out, "same.png")); err != nil {
+		t.Fatal("other pairs stopped:", err)
+	}
+
+	// A symlinked input directory is walked like the directory itself.
+	link := filepath.Join(t.TempDir(), "expected-link")
+	if err := os.Symlink(e, link); err != nil {
+		t.Fatal(err)
+	}
+	r = execute(t, "", "diff", link, a, "--json")
+	if s := data(t, r, "diff.batch")["summary"].(map[string]any); s["pairs"] != float64(5) {
+		t.Fatalf("symlinked root: %v", s)
 	}
 }

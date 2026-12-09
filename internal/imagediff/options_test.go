@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -221,5 +222,49 @@ func TestParseFlags(t *testing.T) {
 		if err := (Options{Background: s}).Validate(); s != "" && (err == nil || figctl.From(err).Code != figctl.CodeUsage) {
 			t.Fatalf("%q: %v", s, err)
 		}
+	}
+}
+
+// --ignore removes pixels after comparison, so anti-aliasing detection next
+// to an ignored region is unchanged and the visual diff marks it grey.
+func TestIgnoreKeepsNeighbours(t *testing.T) {
+	a, b := read(t, "testdata/1a.png"), read(t, "testdata/1b.png")
+	mask := image.NewNRGBA(a.Bounds())
+	n, err := pixelmatch.Compare(a, b, pixelmatch.WithThreshold(0.1), pixelmatch.WithDiffMask(true), pixelmatch.WithOutput(mask))
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := compare(t, "testdata/1a.png", "testdata/1b.png", Options{})
+	ignore := Rect{full.Bounds.X, full.Bounds.Y, full.Bounds.Width / 2, full.Bounds.Height / 2}
+	inside := 0
+	for y := ignore.Y; y < ignore.Y+ignore.Height; y++ {
+		for x := ignore.X; x < ignore.X+ignore.Width; x++ {
+			if mask.NRGBAAt(x, y).A != 0 {
+				inside++
+			}
+		}
+	}
+	out := filepath.Join(t.TempDir(), "diff.png")
+	r := compare(t, "testdata/1a.png", "testdata/1b.png", Options{Ignore: []Rect{ignore}, Out: out})
+	if inside == 0 || r.MismatchedPixels != n-inside {
+		t.Fatalf("inside %d, full %d, got %d", inside, n, r.MismatchedPixels)
+	}
+	if got := color.NRGBAModel.Convert(read(t, out).At(ignore.X, ignore.Y)); got != (color.NRGBA{200, 200, 200, 255}) {
+		t.Fatalf("ignored pixel drawn as %v", got)
+	}
+}
+
+// An unreadable PNG is an error even when its header reports another size.
+func TestTruncatedSizeMismatchIsError(t *testing.T) {
+	a, b := pair(t, card(20, 20), card(20, 22))
+	raw, err := os.ReadFile(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(b, raw[:40], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Compare(a, b, Options{}); err == nil || figctl.From(err).Code != figctl.CodeUsage {
+		t.Fatalf("truncated: %v", err)
 	}
 }

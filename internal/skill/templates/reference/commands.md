@@ -432,7 +432,7 @@ Batch mode: when both arguments are directories, PNGs are paired by relative
 path and each pair is compared with the same flags. The command is diff.batch
 (figctl schema diff.batch). --out names a directory, created if needed, that
 receives one diff PNG per pair at the same relative path; it must not be inside
-either input directory. -o plain prints one line per path:
+either input directory nor contain one. -o plain prints one line per path:
 name, passed, mismatchedPixels, mismatchRatio, bounds, note.
 
 No resizing is applied. When the compared sizes differ, the result is still a
@@ -465,8 +465,9 @@ mode, exit 6 when a PNG is missing on one side or cannot be read; data still
 holds every completed pair. Invalid inputs exit 2, missing paths exit 4, and
 other file I/O failures exit 1. --out writes a PNG on pass or fail, replacing
 an existing output but never an input. For one pair its parent directory must
-exist. Red marks mismatches, yellow marks ignored anti-aliasing, and unchanged
-areas are faded. Without --out, only the comparison result is produced.
+exist. Red marks mismatches, yellow marks ignored anti-aliasing, grey marks
+--ignore regions, and unchanged areas are faded. A size mismatch writes no diff
+PNG and has no diffPath. Without --out, only the comparison result is produced.
 
 | Flag | Default | Description |
 | --- | --- | --- |

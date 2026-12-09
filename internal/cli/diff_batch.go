@@ -88,21 +88,6 @@ func (d diffBatchData) Rows() [][]string {
 	return rows
 }
 
-// Markdown implements output.Markdowner with the summary above the table.
-func (d diffBatchData) Markdown() string {
-	var b strings.Builder
-	b.WriteString(d.Summary.String() + ".\n\n")
-	b.WriteString("| " + strings.Join(d.Columns(), " | ") + " |\n")
-	b.WriteString(strings.Repeat("| --- ", len(d.Columns())) + "|\n")
-	for _, row := range d.Rows() {
-		for i, cell := range row {
-			row[i] = strings.ReplaceAll(strings.ReplaceAll(cell, "|", `\|`), "\n", " ")
-		}
-		b.WriteString("| " + strings.Join(row, " | ") + " |\n")
-	}
-	return b.String()
-}
-
 // isBatch reports whether both inputs are directories. Mixing a directory
 // and a file is a usage error; anything else is left to the PNG comparison.
 func isBatch(expected, actual string) (bool, error) {
@@ -130,11 +115,11 @@ func runDiffBatch(ctx *Context, expectedDir, actualDir string, opts imagediff.Op
 			return err
 		}
 	}
-	expected, err := listPNGs(expectedAbs)
+	expected, err := listPNGs(resolveExisting(expectedAbs))
 	if err != nil {
 		return err
 	}
-	actual, err := listPNGs(actualAbs)
+	actual, err := listPNGs(resolveExisting(actualAbs))
 	if err != nil {
 		return err
 	}
@@ -172,13 +157,15 @@ func runDiffBatch(ctx *Context, expectedDir, actualDir string, opts imagediff.Op
 		}
 		data.Summary.Pairs++
 		pairOpts := opts
+		var res *imagediff.Result
+		var err error
 		if outDir != "" {
 			pairOpts.Out = filepath.Join(outDir, filepath.FromSlash(name))
-			if err := os.MkdirAll(filepath.Dir(pairOpts.Out), 0o750); err != nil {
-				return figctl.Wrap(figctl.CodeImageIO, err, "creating diff directory: "+err.Error())
-			}
+			err = prepareDiffPath(pairOpts.Out, expectedAbs, actualAbs)
 		}
-		res, err := imagediff.Compare(e, a, pairOpts)
+		if err == nil {
+			res, err = imagediff.Compare(e, a, pairOpts)
+		}
 		if err != nil {
 			fe := figctl.From(err)
 			data.Summary.Errors++
@@ -207,8 +194,8 @@ func runDiffBatch(ctx *Context, expectedDir, actualDir string, opts imagediff.Op
 	if data.Summary.SizeMismatches > 0 {
 		env.AddHint("Size mismatches compare no pixels; each note names the --crop or --crop-expected flags that compare the shared area.")
 	}
-	if outDir != "" && len(data.Items) > 0 {
-		env.AddHint("Visual diffs mirror the input paths under " + outDir + "; read them with your image/vision tool.")
+	if outDir != "" && len(data.Items) > data.Summary.SizeMismatches {
+		env.AddHint("Visual diffs of compared pairs mirror the input paths under " + outDir + " (see each diffPath); read them with your image/vision tool.")
 	}
 	s := data.Summary
 	if n := s.Errors + s.MissingExpected + s.MissingActual; n > 0 {
@@ -220,6 +207,27 @@ func runDiffBatch(ctx *Context, expectedDir, actualDir string, opts imagediff.Op
 			WithHint("Read each failing diff; bounds and regions locate the changes."))
 	}
 	return ctx.Printer.Print(env)
+}
+
+// prepareDiffPath creates the parent of one diff PNG and checks that,
+// with symlinks resolved, it does not lead into either input directory.
+func prepareDiffPath(path string, inputs ...string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return figctl.Wrap(figctl.CodeImageIO, err, "creating diff directory: "+err.Error())
+	}
+	resolved := resolveExisting(path)
+	for _, in := range inputs {
+		if within(resolveExisting(in), resolved) {
+			return usageErr("diff output "+resolved+" is inside an input directory", "Choose a diff directory outside both input directories.")
+		}
+	}
+	return nil
+}
+
+// within reports whether path is dir or inside it.
+func within(dir, path string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && (rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))))
 }
 
 // listPNGs maps slash-separated relative paths to absolute paths for every
@@ -257,8 +265,8 @@ func batchOutDir(out string, inputs ...string) (string, error) {
 	resolved := resolveExisting(abs)
 	for _, in := range inputs {
 		dir := resolveExisting(in)
-		if rel, err := filepath.Rel(dir, resolved); err == nil && (rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))) {
-			return "", usageErr("--out must not be inside an input directory", "Choose a diff directory outside both input directories.")
+		if within(dir, resolved) || within(resolved, dir) {
+			return "", usageErr("--out must not contain or be inside an input directory", "Choose a diff directory outside both input directories.")
 		}
 	}
 	if err := os.MkdirAll(abs, 0o750); err != nil {

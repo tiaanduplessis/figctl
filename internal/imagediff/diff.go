@@ -137,6 +137,16 @@ func Compare(expected, actual string, opts Options) (*Result, error) {
 	res := &Result{Expected: expectedPath, Actual: actualPath, Width: ea.Dx(), Height: ea.Dy(),
 		TotalPixels: ea.Dx() * ea.Dy(), Threshold: opts.Threshold, MaxDiffRatio: opts.MaxDiffRatio,
 		IncludeAA: opts.IncludeAA, Crop: opts.Crop, CropExpected: opts.CropExpected, Ignore: opts.Ignore}
+	// Decode before judging sizes so an unreadable PNG is an error, never
+	// a completed size mismatch.
+	ai, err := decode(a, expected, ea)
+	if err != nil {
+		return nil, err
+	}
+	bi, err := decode(b, actual, aa)
+	if err != nil {
+		return nil, err
+	}
 	if ea.Dx() != aa.Dx() || ea.Dy() != aa.Dy() {
 		res.MismatchedPixels, res.MismatchRatio = res.TotalPixels, 1
 		res.SizeMismatch = &SizeMismatch{Expected: [2]int{ea.Dx(), ea.Dy()}, Actual: [2]int{aa.Dx(), aa.Dy()},
@@ -153,29 +163,35 @@ func Compare(expected, actual string, opts Options) (*Result, error) {
 			return nil, err
 		}
 	}
-	ai, err := decode(a, expected, ea)
-	if err != nil {
-		return nil, err
-	}
-	bi, err := decode(b, actual, aa)
-	if err != nil {
-		return nil, err
-	}
 	if err := flatten(res, ai, bi, opts); err != nil {
 		return nil, err
 	}
-	res.IgnoredPixels = applyIgnore(ai, bi, opts.Ignore)
+	// Ignored pixels are compared like any other, so anti-aliasing detection
+	// next to them is unchanged, and only then removed from the result.
+	ignored, count := ignoreMask(ai.Rect, opts.Ignore)
+	res.IgnoredPixels = count
 	base := []pixelmatch.Option{pixelmatch.WithThreshold(opts.Threshold), pixelmatch.WithIncludeAA(opts.IncludeAA)}
 	mask := image.NewNRGBA(ai.Rect)
 	n, err := pixelmatch.Compare(ai, bi, append(base, pixelmatch.WithDiffMask(true), pixelmatch.WithOutput(mask))...)
 	if err != nil {
 		return nil, figctl.Wrap(figctl.CodeInternal, err, "comparing PNG images: "+err.Error())
 	}
+	for i, skip := range ignored {
+		if skip && mask.Pix[i*4+3] != 0 {
+			mask.Pix[i*4+3] = 0
+			n--
+		}
+	}
 	res.Bounds, res.Regions = findRegions(mask)
 	if out != "" {
 		diff := image.NewNRGBA(ai.Rect)
 		if _, err := pixelmatch.Compare(ai, bi, append(base, pixelmatch.WithOutput(diff))...); err != nil {
 			return nil, figctl.Wrap(figctl.CodeInternal, err, "comparing PNG images: "+err.Error())
+		}
+		for i, skip := range ignored {
+			if skip {
+				diff.Pix[i*4], diff.Pix[i*4+1], diff.Pix[i*4+2], diff.Pix[i*4+3] = 200, 200, 200, 255
+			}
 		}
 		if err := writePNG(out, diff); err != nil {
 			return nil, ioError(err)
@@ -269,32 +285,26 @@ func hasAlpha(img *image.NRGBA) bool {
 	return false
 }
 
-// applyIgnore copies the expected pixels of each ignored region into the
-// actual image so those regions never differ, and returns the number of
-// distinct ignored pixels.
-func applyIgnore(expected, actual *image.NRGBA, ignore []Rect) int {
+// ignoreMask marks the pixels inside any ignored region, clipped to the
+// image, and counts them once each.
+func ignoreMask(bounds image.Rectangle, ignore []Rect) ([]bool, int) {
 	if len(ignore) == 0 {
-		return 0
+		return nil, 0
 	}
-	marked := make([]bool, expected.Rect.Dx()*expected.Rect.Dy())
+	marked := make([]bool, bounds.Dx()*bounds.Dy())
 	count := 0
 	for _, r := range ignore {
-		area := r.image().Intersect(expected.Rect)
-		if area.Empty() {
-			continue
-		}
-		draw.Draw(actual, area, expected, area.Min, draw.Src)
+		area := r.image().Intersect(bounds)
 		for y := area.Min.Y; y < area.Max.Y; y++ {
 			for x := area.Min.X; x < area.Max.X; x++ {
-				i := y*expected.Rect.Dx() + x
-				if !marked[i] {
+				if i := y*bounds.Dx() + x; !marked[i] {
 					marked[i] = true
 					count++
 				}
 			}
 		}
 	}
-	return count
+	return marked, count
 }
 
 func openPNG(path string) (*os.File, image.Config, error) {
