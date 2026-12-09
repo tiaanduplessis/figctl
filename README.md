@@ -162,7 +162,7 @@ the agent knows the repository's conventions and figctl does not.
 ### 4. Compare the result
 
 ```sh
-figctl render KEY --node 2:2 --scale 1 --out ./design
+figctl render KEY --node 2:2 --scale 1 --out design.png
 figctl diff design.png implementation.png --out diff.png --max-diff-ratio 0.01 --json
 ```
 
@@ -425,8 +425,10 @@ fall back to `depth=2` plus per-node requests, and the hint says so.
 
 `--refresh` re-fetches and rewrites the cache, `--no-cache` bypasses it in both
 directions, `--file-version` pins a version so the cache never has to be
-validated. A 429 is retried up to three times honouring `Retry-After`, and if it
-still fails the error envelope carries `retryAfterSeconds`. See
+validated. Parallel figctl processes for one profile queue for the shared rate
+limit instead of all receiving 429. A 429 is retried up to three times honouring
+`Retry-After`, and if it still fails the error envelope carries
+`retryAfterSeconds`. See
 [docs/caching.md](docs/caching.md).
 
 ## Tokens and scopes

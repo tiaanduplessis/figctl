@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -69,8 +71,17 @@ render of an unchanged file costs no image requests.
 
 A node-id in the ref URL is used when no --node is given. Nodes Figma cannot
 render (hidden, empty) are reported per node; the good files are kept and
-the command exits 6 (PARTIAL).`,
+the command exits 6 (PARTIAL).
+
+--out is a directory, unless it ends in the format's extension (.png, .jpg,
+.svg, .pdf) and one node is rendered: then that exact file is written.
+
+--width or --height sets the scale from the node's rendered size, so the
+image comes out that many pixels wide or tall. Each node then gets its own
+scale and its own images request; data.items[].pixelWidth reports the size
+Figma returned.`,
 	Example: `  figctl render KEY --node 2:2
+  figctl render KEY --node 2:2 --width 390 --out ./login.png
   figctl render "https://www.figma.com/design/KEY/App?node-id=2-2" --scale 1 --out ./design
   figctl render KEY --node 2:9 -f svg --svg-outline-text --name-by id`,
 	Args: cobra.MaximumNArgs(1),
@@ -80,13 +91,15 @@ func init() {
 	var nodes []string
 	var format, outDir, nameBy string
 	var scale float64
-	var concurrency int
+	var concurrency, width, height int
 	var svgOutlineText, svgIncludeID, svgIncludeNodeID, noSVGSimplifyStroke, noContentsOnly, absoluteBounds bool
 	f := renderCmd.Flags()
-	f.StringArrayVar(&nodes, "node", nil, "node id (1:2, 1-2, or a URL with node-id); repeatable")
+	f.StringArrayVar(&nodes, "node", nil, "node id (1:2, 1-2, or a URL with node-id); repeatable or comma-separated")
 	f.StringVarP(&format, "format", "f", "png", "png, jpg, svg, or pdf")
 	f.Float64Var(&scale, "scale", 0, "render scale between 0.01 and 4 (default 2 for png and jpg, 1 for svg and pdf)")
-	f.StringVar(&outDir, "out", "", "output directory (default ./.figctl/<fileKey>/renders)")
+	f.StringVar(&outDir, "out", "", "output directory, or a file path ending in the format's extension for one node (default ./.figctl/<fileKey>/renders)")
+	f.IntVar(&width, "width", 0, "render at this pixel width, computing the scale from the node's size")
+	f.IntVar(&height, "height", 0, "render at this pixel height, computing the scale from the node's size")
 	f.StringVar(&nameBy, "name-by", assets.NameByName, "file naming: name (slug of the node name) or id")
 	f.IntVar(&concurrency, "concurrency", assets.DefaultConcurrency, "maximum simultaneous downloads")
 	f.BoolVar(&svgOutlineText, "svg-outline-text", false, "svg: render text as outlines")
@@ -116,6 +129,10 @@ func init() {
 		if err := assets.ValidateFormat(format); err != nil {
 			return err
 		}
+		fit, err := fitFlags(cmd.Flags(), width, height)
+		if err != nil {
+			return err
+		}
 		if scale == 0 {
 			scale = assets.DefaultScale(format)
 		}
@@ -125,9 +142,20 @@ func init() {
 		if err := validateNameBy(nameBy); err != nil {
 			return err
 		}
+		outFile, err := renderOutFile(outDir, format)
+		if err != nil {
+			return err
+		}
+		if outFile != "" && len(ids) > 1 {
+			return figctl.Newf(figctl.CodeUsage, "--out %s names one file, but %d nodes were given", outDir, len(ids)).
+				WithHint("Pass a directory to --out (for example --out ./renders) to write one file per node, or render one node per file.")
+		}
 		dir, err := outputDir(outDir, r.FileKey, "renders")
 		if err != nil {
 			return err
+		}
+		if outFile != "" {
+			dir = filepath.Dir(outFile)
 		}
 		rctx, cancel := session.Context()
 		defer cancel()
@@ -137,6 +165,7 @@ func init() {
 		}
 		req := assets.RenderRequest{
 			OutDir:      dir,
+			OutFile:     outFile,
 			NameBy:      nameBy,
 			Concurrency: concurrency,
 			SVG: assets.SVGOptions{
@@ -156,7 +185,14 @@ func init() {
 		}
 		for _, id := range ids {
 			if node, ok := found[id]; ok {
-				req.Items = append(req.Items, assets.Item{NodeID: id, Name: node.Name, Format: format, Scale: scale, Bounds: node.AbsoluteBoundingBox, RenderBounds: node.AbsoluteRenderBounds, Background: node.BackgroundColor})
+				item := assets.Item{NodeID: id, Name: node.Name, Format: format, Scale: scale, Bounds: node.AbsoluteBoundingBox, RenderBounds: node.AbsoluteRenderBounds, Background: node.BackgroundColor}
+				if fit.set() {
+					if item.Scale, err = fit.scale(node, absoluteBounds); err != nil {
+						return err
+					}
+					item.Suffix = fit.suffix()
+				}
+				req.Items = append(req.Items, item)
 			}
 		}
 		out, err := assets.Render(rctx, session.Client, session.Cache, r.FileKey, version, req)
@@ -193,12 +229,122 @@ func init() {
 				env.AddHint("Files written: " + strings.Join(paths, ", "))
 			}
 		}
+		if fit.set() {
+			for _, res := range data.Items {
+				if got := fit.pixels(res); got > 0 && got != fit.target() {
+					env.AddHint(fmt.Sprintf("Figma rounded %s to %dpx, not %dpx; adjust --%s by the difference if you need an exact match.", res.NodeID, got, fit.target(), fit.flag()))
+				}
+			}
+		}
 		if out.Cached > 0 {
 			env.AddHint(fmt.Sprintf("%d of %d files came from the render cache; pass --refresh to re-render.", out.Cached, len(paths)))
 		}
 		return finishWithFailures(ctx, env, "render", len(data.Failures), len(ids), failureDetails(data.Failures))
 	})
 	rootCmd.AddCommand(renderCmd)
+}
+
+// fitSize is a --width or --height target.
+type fitSize struct {
+	width, height int
+}
+
+// fitFlags validates --width and --height against each other and --scale.
+func fitFlags(fs *pflag.FlagSet, width, height int) (fitSize, error) {
+	set := 0
+	for _, name := range []string{"scale", "width", "height"} {
+		if fs.Changed(name) {
+			set++
+		}
+	}
+	if set > 1 {
+		return fitSize{}, figctl.New(figctl.CodeUsage, "--scale, --width, and --height exclude each other").
+			WithHint("Pass one of them: --width or --height computes the scale from the node's size.")
+	}
+	if (fs.Changed("width") && width <= 0) || (fs.Changed("height") && height <= 0) {
+		return fitSize{}, figctl.New(figctl.CodeUsage, "--width and --height must be positive pixel sizes").
+			WithHint("Pass the target size in pixels, for example --width 390.")
+	}
+	return fitSize{width: width, height: height}, nil
+}
+
+func (f fitSize) set() bool { return f.width > 0 || f.height > 0 }
+
+func (f fitSize) flag() string {
+	if f.width > 0 {
+		return "width"
+	}
+	return "height"
+}
+
+func (f fitSize) target() int {
+	if f.width > 0 {
+		return f.width
+	}
+	return f.height
+}
+
+func (f fitSize) suffix() string {
+	return "@" + strconv.Itoa(f.target()) + f.flag()[:1]
+}
+
+func (f fitSize) pixels(res assets.Result) int {
+	if f.width > 0 {
+		return res.PixelWidth
+	}
+	return res.PixelHeight
+}
+
+// scale returns the render scale that makes the node the target size. Figma
+// renders the node's render bounds (which include effects and exclude
+// clipped space) unless --absolute-bounds asks for its layout box.
+func (f fitSize) scale(node *figma.Node, absolute bool) (float64, error) {
+	box := node.AbsoluteRenderBounds
+	if absolute || box == nil || box.Width <= 0 || box.Height <= 0 {
+		box = node.AbsoluteBoundingBox
+	}
+	if box == nil || box.Width <= 0 || box.Height <= 0 {
+		return 0, figctl.Newf(figctl.CodeUsage, "node %s has no size to fit --%s to", node.ID, f.flag()).
+			WithHint("Pass --scale instead.")
+	}
+	size, dim := box.Width, "wide"
+	if f.height > 0 {
+		size, dim = box.Height, "tall"
+	}
+	scale := float64(f.target()) / size
+	if assets.ValidateScale(scale) != nil {
+		return 0, figctl.Newf(figctl.CodeUsage, "--%s %d needs scale %s for node %s, which is %spx %s",
+			f.flag(), f.target(), strconv.FormatFloat(scale, 'f', 2, 64), node.ID, strconv.FormatFloat(size, 'f', -1, 64), dim).
+			WithHint("Figma renders at scales between 0.01 and 4, so this node can be %dpx to %dpx %s.",
+				int(math.Ceil(size*0.01)), int(math.Floor(size*4)), dim)
+	}
+	return scale, nil
+}
+
+// renderOutFile returns the absolute file path when --out names one file:
+// it ends in an image extension and is not an existing directory. An
+// extension that disagrees with --format is a usage error.
+func renderOutFile(out, format string) (string, error) {
+	ext := strings.ToLower(filepath.Ext(out))
+	extFormat := strings.TrimPrefix(ext, ".")
+	if extFormat == "jpeg" {
+		extFormat = "jpg"
+	}
+	if assets.ValidateFormat(extFormat) != nil || ext == "" {
+		return "", nil
+	}
+	if info, err := os.Stat(out); err == nil && info.IsDir() {
+		return "", nil
+	}
+	if extFormat != assets.Extension(format) {
+		return "", figctl.Newf(figctl.CodeUsage, "--out %s ends in %s, but --format is %s", out, ext, format).
+			WithHint("Pass -f %s to render %s, or end --out in .%s.", extFormat, ext, assets.Extension(format))
+	}
+	abs, err := filepath.Abs(out)
+	if err != nil {
+		return "", figctl.Wrap(figctl.CodeInternal, err, "resolving output file: "+err.Error())
+	}
+	return abs, nil
 }
 
 func validateNameBy(v string) error {

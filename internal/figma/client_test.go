@@ -605,6 +605,19 @@ func TestRetries(t *testing.T) {
 	if len(sleeper.waits) != 0 {
 		t.Fatalf("should not sleep past the deadline: %v", sleeper.waits)
 	}
+
+	// A Retry-After longer than a minute (a monthly quota) is reported at
+	// once with its real value instead of slept through and retried.
+	s.Reset()
+	sleeper.waits = nil
+	s.Enqueue(http.MethodGet, "/v1/me", figmatest.Response{Status: 429, Body: "", Header: map[string]string{"Retry-After": "3600"}})
+	_, err = c.GetMe(ctx)
+	if e := code(t, err); e.Code != figctl.CodeRateLimited || e.RetryAfterSeconds != 3600 {
+		t.Fatalf("long Retry-After: %+v", e)
+	}
+	if s.Count(http.MethodGet, "/v1/me") != 1 || len(sleeper.waits) != 0 {
+		t.Fatalf("long Retry-After: attempts = %d, waits = %v", s.Count(http.MethodGet, "/v1/me"), sleeper.waits)
+	}
 }
 
 func TestErrorMapping(t *testing.T) {

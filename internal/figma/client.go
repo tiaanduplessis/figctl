@@ -66,6 +66,20 @@ type Options struct {
 	// ProfileNames returns other configured profile names for NOT_FOUND
 	// and FORBIDDEN hints. Nil means no hint.
 	ProfileNames func() []string
+	// Limiter spaces API requests per rate limit tier, shared with other
+	// processes. Nil sends requests as soon as they are made.
+	Limiter Limiter
+}
+
+// Limiter spaces requests so parallel callers queue instead of all
+// receiving 429.
+type Limiter interface {
+	// Wait blocks until a request of the tier may be sent. It returns a
+	// RATE_LIMITED error, without waiting, when the queue is longer than it
+	// is willing to wait.
+	Wait(ctx context.Context, tier Tier) error
+	// Backoff holds every request of the tier for d, after a 429.
+	Backoff(tier Tier, d time.Duration)
 }
 
 // RateLimit is the last rate limit information seen on any response.
@@ -97,6 +111,7 @@ type Client struct {
 	sleep        Sleeper
 	maxAttempts  int
 	profileNames func() []string
+	limiter      Limiter
 
 	mu        sync.Mutex
 	rateLimit RateLimit
@@ -113,6 +128,7 @@ func New(opts Options) *Client {
 		sleep:        opts.Sleep,
 		maxAttempts:  opts.MaxAttempts,
 		profileNames: opts.ProfileNames,
+		limiter:      opts.Limiter,
 	}
 	if c.baseURL == "" {
 		c.baseURL = DefaultBaseURL
@@ -194,6 +210,7 @@ type request struct {
 
 // do performs a request with retries and decodes the JSON body into out.
 func (c *Client) do(ctx context.Context, req request, out any) error {
+	tier := tierOf(req.method, req.path)
 	if c.timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, c.timeout)
@@ -213,6 +230,11 @@ func (c *Client) do(ctx context.Context, req request, out any) error {
 	}
 
 	for attempt := 1; ; attempt++ {
+		if c.limiter != nil {
+			if err := c.limiter.Wait(ctx, tier); err != nil {
+				return err
+			}
+		}
 		resp, body, err := c.once(ctx, req.method, target, bodyBytes)
 		if err != nil {
 			if attempt < c.maxAttempts && c.wait(ctx, attempt, 0) == nil {
@@ -233,10 +255,20 @@ func (c *Client) do(ctx context.Context, req request, out any) error {
 			}
 			return nil
 		}
+		retryAfter := parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())
+		if resp.StatusCode == http.StatusTooManyRequests {
+			// Share the 429 so other processes hold off too. A wait longer
+			// than maxRetryAfter is not worth sleeping through: report it.
+			if c.limiter != nil {
+				c.limiter.Backoff(tier, firstPositive(retryAfter, backoffBase))
+			}
+			if retryAfter > maxRetryAfter {
+				return c.mapError(req, resp, body)
+			}
+		}
 		retryable := resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500
 		if retryable && attempt < c.maxAttempts {
-			retryAfter := parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())
-			if c.wait(ctx, attempt, retryAfter) == nil {
+			if c.wait(ctx, attempt, min(retryAfter, maxRetryAfter)) == nil {
 				continue
 			}
 		}
@@ -375,7 +407,7 @@ func redactURL(s string) string {
 }
 
 // parseRetryAfter reads a Retry-After header given in seconds or as an
-// HTTP date. It caps the result at maxRetryAfter.
+// HTTP date.
 func parseRetryAfter(value string, now time.Time) time.Duration {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -390,10 +422,16 @@ func parseRetryAfter(value string, now time.Time) time.Duration {
 	if d < 0 {
 		d = 0
 	}
-	if d > maxRetryAfter {
-		d = maxRetryAfter
-	}
 	return d
+}
+
+func firstPositive(values ...time.Duration) time.Duration {
+	for _, v := range values {
+		if v > 0 {
+			return v
+		}
+	}
+	return 0
 }
 
 // Download fetches a pre-signed URL (rendered image or image fill) into w.

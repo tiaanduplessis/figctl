@@ -159,7 +159,7 @@ func init() {
 	var nodes []string
 	var depth int
 	var geometry, pluginData string
-	fileGetCmd.Flags().StringArrayVar(&nodes, "node", nil, "node id (1:2, 1-2, or a URL with node-id); repeatable")
+	fileGetCmd.Flags().StringArrayVar(&nodes, "node", nil, "node id (1:2, 1-2, or a URL with node-id); repeatable or comma-separated")
 	fileGetCmd.Flags().IntVar(&depth, "depth", 0, "levels of children to include (0 for all)")
 	fileGetCmd.Flags().StringVar(&geometry, "geometry", "", "set to paths to include vector geometry")
 	fileGetCmd.Flags().StringVar(&pluginData, "plugin-data", "", "plugin ids (comma separated, or shared) whose data to include")

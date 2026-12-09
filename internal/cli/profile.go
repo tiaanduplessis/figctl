@@ -208,7 +208,7 @@ func addProfile(ctx *Context, name string, o addOptions) error {
 // validateToken checks a token with GET me before it is stored. Figma
 // rejections become AUTH_INVALID so nothing is written for a bad token.
 func validateToken(ctx *Context, token, baseURL string) (*figma.Me, error) {
-	client := ctx.newClient(token, baseURL, nil)
+	client := ctx.newClient(token, baseURL, nil, nil)
 	rctx, cancel := context.WithTimeout(context.Background(), ctx.Flags.Timeout+10*time.Second)
 	defer cancel()
 	me, err := client.GetMe(rctx)

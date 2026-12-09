@@ -357,15 +357,15 @@ func init() {
 				fileKey = published.FileKey
 			}
 		} else {
-			ids, err := parseNodeFlags(nonEmpty(node), r)
+			id, err := parseSingleNode(node, r)
 			if err != nil {
 				return err
 			}
-			if len(ids) == 0 {
+			if id == "" {
 				return figctl.New(figctl.CodeUsage, "components get needs --node or --key").
 					WithHint("%s", "Find node ids with figctl components list "+r.FileKey+" or figctl file find "+r.FileKey+" --type COMPONENT,COMPONENT_SET.")
 			}
-			nodeID = ids[0]
+			nodeID = id
 		}
 		nodes, err := session.Nodes(rctx, fileKey, []string{nodeID}, figma.NodesOptions{Depth: 2})
 		if err != nil {

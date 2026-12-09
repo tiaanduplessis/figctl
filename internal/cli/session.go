@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/tiaanduplessis/figctl/internal/figctl"
 	"github.com/tiaanduplessis/figctl/internal/figma"
 	"github.com/tiaanduplessis/figctl/internal/output"
+	"github.com/tiaanduplessis/figctl/internal/ratelimit"
 	"github.com/tiaanduplessis/figctl/internal/ref"
 )
 
@@ -58,15 +60,6 @@ func (c *Context) Session() (*Session, error) {
 		return nil, err
 	}
 	c.SetProfile(active)
-	client := c.newClient(active.Token, active.Profile.BaseURL, func() []string {
-		var names []string
-		for _, name := range cfg.Names() {
-			if name != active.Name {
-				names = append(names, name)
-			}
-		}
-		return names
-	})
 	root, err := cache.Dir()
 	if err != nil {
 		return nil, err
@@ -81,6 +74,18 @@ func (c *Context) Session() (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Parallel figctl processes for one profile share its rate limit, so
+	// they queue through a state file next to its cache.
+	limiter := ratelimit.New(ratelimit.Options{Dir: filepath.Join(root, active.Name), Debugf: c.Log.Debugf})
+	client := c.newClient(active.Token, active.Profile.BaseURL, limiter, func() []string {
+		var names []string
+		for _, name := range cfg.Names() {
+			if name != active.Name {
+				names = append(names, name)
+			}
+		}
+		return names
+	})
 	return &Session{
 		ctx:     c,
 		Config:  cfg,
@@ -94,7 +99,7 @@ func (c *Context) Session() (*Session, error) {
 
 // newClient builds a Figma client honoring --timeout, --verbose, the
 // profile base URL, and FIGMA_API_BASE_URL.
-func (c *Context) newClient(token, baseURL string, profileNames func() []string) *figma.Client {
+func (c *Context) newClient(token, baseURL string, limiter figma.Limiter, profileNames func() []string) *figma.Client {
 	if env := os.Getenv(figma.BaseURLEnv); env != "" {
 		baseURL = env
 	}
@@ -109,6 +114,7 @@ func (c *Context) newClient(token, baseURL string, profileNames func() []string)
 		Timeout:      c.Flags.Timeout,
 		Logger:       logger,
 		ProfileNames: profileNames,
+		Limiter:      limiter,
 	})
 }
 
@@ -604,16 +610,48 @@ func joinIDs(ids []string) string {
 func parseNodeFlags(values []string, r ref.Ref) ([]string, error) {
 	var ids []string
 	for _, v := range values {
-		id, err := parseNodeArg(v)
-		if err != nil {
-			return nil, err
+		for _, part := range splitNodeList(v) {
+			id, err := parseNodeArg(part)
+			if err != nil {
+				return nil, err
+			}
+			ids = append(ids, id)
 		}
-		ids = append(ids, id)
 	}
 	if len(ids) == 0 && r.NodeID != "" {
 		ids = append(ids, r.NodeID)
 	}
 	return ids, nil
+}
+
+// splitNodeList splits a comma-separated list of node ids, so --node 1:2,3:4
+// equals --node 1:2 --node 3:4. Node ids never contain a comma (instance ids
+// use ;), and a URL is kept whole because its query may.
+func splitNodeList(v string) []string {
+	if strings.Contains(v, "/") {
+		return []string{v}
+	}
+	var parts []string
+	for _, part := range strings.Split(v, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			parts = append(parts, part)
+		}
+	}
+	return parts
+}
+
+// parseSingleNode parses a single-valued --node flag, rejecting a list so a
+// command never silently uses only the first id.
+func parseSingleNode(value string, r ref.Ref) (string, error) {
+	ids, err := parseNodeFlags(nonEmpty(value), r)
+	if err != nil || len(ids) == 0 {
+		return "", err
+	}
+	if len(ids) > 1 {
+		return "", figctl.Newf(figctl.CodeUsage, "--node takes one node here, got %d", len(ids)).
+			WithHint("Pass one node id, or run the command once per node.")
+	}
+	return ids[0], nil
 }
 
 func parseNodeArg(v string) (string, error) {

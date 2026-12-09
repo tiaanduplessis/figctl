@@ -63,6 +63,9 @@ type RenderRequest struct {
 	UseAbsoluteBounds *bool
 	// OutDir receives the files. It is created when missing.
 	OutDir string
+	// OutFile, when set, is the exact path of the only item's file, used
+	// in place of a name inside OutDir. It needs exactly one item.
+	OutFile string
 	// NameBy is NameByName (default) or NameByID.
 	NameBy string
 	// Concurrency bounds simultaneous downloads. Zero means
@@ -176,6 +179,9 @@ func Render(ctx context.Context, client *figma.Client, store BlobStore, fileKey,
 	if concurrency <= 0 {
 		concurrency = DefaultConcurrency
 	}
+	if req.OutFile != "" && len(req.Items) != 1 {
+		return nil, figctl.Newf(figctl.CodeInternal, "an output file needs exactly one item, got %d", len(req.Items))
+	}
 	names := assignNames(req.Items, req.NameBy)
 	out := &RenderOutput{Items: make([]Result, len(req.Items))}
 	for i, it := range req.Items {
@@ -189,10 +195,17 @@ func Render(ctx context.Context, client *figma.Client, store BlobStore, fileKey,
 			Path: filepath.Join(req.OutDir, names[i]),
 		}
 	}
+	if req.OutFile != "" {
+		out.Items[0].Path = req.OutFile
+	}
 	if req.DryRun {
 		return out, nil
 	}
-	if err := os.MkdirAll(req.OutDir, 0o750); err != nil {
+	dir := req.OutDir
+	if req.OutFile != "" {
+		dir = filepath.Dir(req.OutFile)
+	}
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return nil, figctl.Wrap(figctl.CodeInternal, err, "creating output directory: "+err.Error())
 	}
 

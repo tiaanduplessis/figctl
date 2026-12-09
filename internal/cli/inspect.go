@@ -463,7 +463,7 @@ func init() {
 	var depth, maxNodes int
 	var css, interactions, includeHidden, web bool
 	f := nodeInspectCmd.Flags()
-	f.StringArrayVar(&nodes, "node", nil, "node id (1:2, 1-2, or a URL with node-id); repeatable")
+	f.StringArrayVar(&nodes, "node", nil, "node id (1:2, 1-2, or a URL with node-id); repeatable or comma-separated")
 	f.IntVar(&depth, "depth", inspect.DefaultDepth, "levels of children to include (-1 for all)")
 	f.BoolVar(&css, "css", false, "add a flat map of CSS declarations per node")
 	f.BoolVar(&interactions, "interactions", false, "include prototype interactions")

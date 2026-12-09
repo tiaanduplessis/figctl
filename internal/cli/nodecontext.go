@@ -514,7 +514,7 @@ func init() {
 	f := nodeContextCmd.Flags()
 	f.StringVar(&opts.preset, "preset", "full", "bundle preset: full, or implement (depth 2, max 120 nodes, 1x screenshot, no assets or comments)")
 	f.DurationVar(&opts.extrasTimeout, "extras-timeout", 5*time.Second, "combined budget for comments and dev resources after assets (within --timeout)")
-	f.StringArrayVar(&opts.nodes, "node", nil, "node id (1:2, 1-2, or a URL with node-id); repeatable")
+	f.StringArrayVar(&opts.nodes, "node", nil, "node id (1:2, 1-2, or a URL with node-id); repeatable or comma-separated")
 	f.IntVar(&opts.depth, "depth", contextDepth, "levels of children to inspect (-1 for all)")
 	f.IntVar(&opts.maxNodes, "max-nodes", inspect.DefaultMaxNodes, "stop inspecting after this many nodes and report truncation")
 	f.StringVar(&opts.out, "out", "", "directory for the screenshot and assets (default ./.figctl/<fileKey>/context)")

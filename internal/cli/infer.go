@@ -78,7 +78,7 @@ func init() {
 		samples       int
 		minUsages     int
 	)
-	variablesInferCmd.Flags().StringArrayVar(&nodes, "node", nil, "limit the walk to these nodes; repeatable")
+	variablesInferCmd.Flags().StringArrayVar(&nodes, "node", nil, "limit the walk to these nodes; repeatable or comma-separated")
 	variablesInferCmd.Flags().BoolVar(&includeHidden, "include-hidden", false, "walk nodes the designer turned off")
 	variablesInferCmd.Flags().IntVar(&samples, "samples", 3, "node ids kept per observed value")
 	variablesInferCmd.Flags().IntVar(&minUsages, "min-usages", 0, "drop variables bound fewer times than this")
